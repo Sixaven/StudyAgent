@@ -11,6 +11,8 @@ export interface TaskInput {
   readonly taskId: string;
   readonly scope: TaskScope;
   readonly text: string;
+  readonly facts?: BusinessFacts;
+  readonly fragments?: readonly ContextFragment[];
 }
 export interface ToolCall {
   readonly callId: string;
@@ -58,14 +60,23 @@ export type TerminationReason =
   | 'model_error'
   | 'model_protocol_error'
   | 'round_limit'
-  | 'runtime_error';
+  | 'runtime_error'
+  | 'deadline'
+  | 'model_timeout'
+  | 'tool_limit'
+  | 'repeated_call'
+  | 'context_overflow';
 export interface RuntimeTaskState {
+  readonly facts?: BusinessFacts;
   readonly input: TaskInput;
   readonly round: number;
   readonly messages: readonly TaskMessage[];
   readonly terminationReason: TerminationReason | null;
 }
 export interface ContextSnapshot {
+  readonly facts?: BusinessFacts;
+  readonly fragments?: readonly ContextFragment[];
+  readonly budget?: ContextBudgetReport;
   readonly system: string;
   readonly messages: readonly TaskMessage[];
   readonly tools: readonly ToolDescription[];
@@ -76,7 +87,44 @@ export interface TaskResult {
   readonly text: string | null;
   readonly state: RuntimeTaskState;
 }
+export interface BusinessFacts {
+  readonly scope: { readonly userId: string; readonly topicId: string; readonly sessionId: string };
+  readonly stateVersion: number;
+  readonly data: JsonValue;
+}
+export interface ContextFragment {
+  readonly id: string;
+  readonly source: 'history' | 'evidence';
+  readonly data: JsonValue;
+  readonly required?: boolean;
+  readonly facts?: BusinessFacts;
+}
+export interface ContextBudgetReport {
+  readonly estimatedInput: number;
+  readonly inputLimit: number;
+  readonly removed: readonly string[];
+  readonly retained: readonly string[];
+}
 export type AgentEvent =
+  | {
+      readonly type: 'model_delta';
+      readonly taskId: string;
+      readonly round: number;
+      readonly text: string;
+    }
+  | {
+      readonly type: 'context_built';
+      readonly taskId: string;
+      readonly round: number;
+      readonly budget: ContextBudgetReport;
+    }
+  | {
+      readonly type: 'tool_started';
+      readonly taskId: string;
+      readonly round: number;
+      readonly callId: string;
+      readonly toolName: string;
+    }
   | { readonly type: 'task_started'; readonly taskId: string }
   | {
       readonly type: 'tool_finished';
@@ -85,7 +133,11 @@ export type AgentEvent =
     }
   | { readonly type: 'task_finished'; readonly taskId: string; readonly reason: TerminationReason };
 export type EventSink = (event: AgentEvent) => void;
-export type Model = (context: ContextSnapshot, signal: AbortSignal) => Promise<ModelAction>;
+export type Model = (
+  context: ContextSnapshot,
+  signal: AbortSignal,
+  onDelta?: (text: string) => void,
+) => Promise<ModelAction>;
 export type ContextBuilder = (
   state: RuntimeTaskState,
   tools: readonly ToolDescription[],

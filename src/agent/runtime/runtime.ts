@@ -1,6 +1,8 @@
 import {
   freezeData,
   type ContextBuilder,
+  type BusinessFacts,
+  type ToolExecutionObservation,
   type EventSink,
   type Model,
   type ModelAction,
@@ -12,11 +14,19 @@ import {
 } from '../contracts.js';
 import type { ToolRegistry } from '../tools/tools.js';
 
+import { ContextOverflow } from './context.js';
+import { resolveLimits, repetitionKey, waitForModel, type RuntimeLimits } from './limits.js';
+
 export interface RuntimeDependencies {
   readonly model: Model;
   readonly tools: ToolRegistry;
   readonly buildContext: ContextBuilder;
   readonly events?: EventSink;
+  readonly limits?: Partial<RuntimeLimits>;
+  readonly refreshFacts?: (
+    observation: ToolExecutionObservation,
+    state: RuntimeTaskState,
+  ) => BusinessFacts;
 }
 function validAction(value: unknown, seenCalls: ReadonlySet<string>): value is ModelAction {
   if (value === null || typeof value !== 'object' || !('kind' in value)) {
@@ -57,15 +67,31 @@ export async function runTask(
   dependencies: RuntimeDependencies,
   signal: AbortSignal = new AbortController().signal,
 ): Promise<TaskResult> {
+  const limits = resolveLimits(dependencies.limits);
   const trustedInput = freezeData(structuredClone(input));
   const messages: TaskMessage[] = [{ role: 'user', text: input.text }];
   const seenCalls = new Set<string>();
+  const repetitions = new Map<string, number>();
   const descriptions = dependencies.tools.descriptions(trustedInput.scope);
+  const deadline = performance.now() + limits.taskTimeoutMs;
+  const deadlineController = new AbortController();
+  const deadlineTimer = setTimeout(() => deadlineController.abort(), limits.taskTimeoutMs);
+  const taskSignal = AbortSignal.any([signal, deadlineController.signal]);
+  let facts = trustedInput.facts;
   let round = 0;
+  let toolCalls = 0;
   let terminationReason: TerminationReason | null = null;
 
   function state(): RuntimeTaskState {
-    return freezeData(structuredClone({ input: trustedInput, round, messages, terminationReason }));
+    return freezeData(
+      structuredClone({
+        input: trustedInput,
+        round,
+        messages,
+        terminationReason,
+        ...(facts ? { facts } : {}),
+      }),
+    );
   }
   function emit(event: Parameters<EventSink>[0]): void {
     try {
@@ -73,6 +99,15 @@ export async function runTask(
     } catch {
       // Observability must not cause a business operation to run again.
     }
+  }
+  function stopReason(): TerminationReason | null {
+    if (signal.aborted) {
+      return 'cancelled';
+    }
+    if (deadlineController.signal.aborted || performance.now() >= deadline) {
+      return 'deadline';
+    }
+    return null;
   }
   function finish(reason: TerminationReason, text: string | null = null): TaskResult {
     terminationReason = reason;
@@ -82,26 +117,60 @@ export async function runTask(
 
   emit({ type: 'task_started', taskId: trustedInput.taskId });
   try {
-    // M1 keeps a basic bound; deadline, total calls and repetition policy arrive in M2.
-    for (round = 1; round <= 8; round += 1) {
-      if (signal.aborted) {
-        return finish('cancelled');
+    while (round < limits.maxRounds) {
+      const stopped = stopReason();
+      if (stopped) {
+        return finish(stopped);
       }
+      round += 1;
       const context = dependencies.buildContext(state(), descriptions);
-      // Tool policy belongs exclusively to the registry, not the context builder.
-      const modelInput = freezeData({
-        system: context.system,
-        messages: structuredClone(context.messages),
-        tools: descriptions,
-      });
+      const modelInput = freezeData({ ...structuredClone(context), tools: descriptions });
+      if (context.budget) {
+        emit({ type: 'context_built', taskId: input.taskId, round, budget: context.budget });
+      }
+      const beforeModel = stopReason();
+      if (beforeModel) {
+        return finish(beforeModel);
+      }
+      const modelController = new AbortController();
+      const modelSignal = AbortSignal.any([taskSignal, modelController.signal]);
+      const modelTimer = setTimeout(() => modelController.abort(), limits.modelTimeoutMs);
+      const modelDeadline = performance.now() + limits.modelTimeoutMs;
+      let acceptingDeltas = true;
       let action: ModelAction;
       try {
-        action = await dependencies.model(modelInput, signal);
+        action = await waitForModel(
+          dependencies.model(modelInput, modelSignal, (text) => {
+            if (
+              acceptingDeltas &&
+              !modelSignal.aborted &&
+              !stopReason() &&
+              performance.now() < modelDeadline
+            ) {
+              emit({ type: 'model_delta', taskId: input.taskId, round, text });
+            }
+          }),
+          modelSignal,
+        );
       } catch {
-        return finish(signal.aborted ? 'cancelled' : 'model_error');
+        const reason = stopReason();
+        if (reason) {
+          return finish(reason);
+        }
+        if (modelController.signal.aborted || performance.now() >= modelDeadline) {
+          return finish('model_timeout');
+        }
+        return finish('model_error');
+      } finally {
+        acceptingDeltas = false;
+        clearTimeout(modelTimer);
       }
-      if (signal.aborted) {
-        return finish('cancelled');
+      const afterModel = stopReason();
+      if (afterModel) {
+        return finish(afterModel);
+      }
+      if (performance.now() >= modelDeadline) {
+        return finish('model_timeout');
       }
       if (!validAction(action, seenCalls)) {
         return finish('model_protocol_error');
@@ -113,24 +182,70 @@ export async function runTask(
       }
 
       for (const call of action.calls) {
-        if (signal.aborted) {
-          return finish('cancelled');
+        const beforeTool = stopReason();
+        if (beforeTool) {
+          return finish(beforeTool);
         }
+        if (toolCalls >= limits.maxToolCalls) {
+          return finish('tool_limit');
+        }
+        const key = repetitionKey(call, trustedInput.scope, facts?.stateVersion ?? 0);
+        const previousCalls = repetitions.get(key) ?? 0;
+        if (previousCalls >= limits.maxRepeatedCalls) {
+          return finish('repeated_call');
+        }
+        repetitions.set(key, previousCalls + 1);
+        toolCalls += 1;
         seenCalls.add(call.callId);
+        emit({
+          type: 'tool_started',
+          taskId: input.taskId,
+          round,
+          callId: call.callId,
+          toolName: call.name,
+        });
         const observation = await dependencies.tools.execute(call, {
           scope: trustedInput.scope,
           round,
-          // M1 demo scope only. Learning writes supply business identity in M3.
+          // Demonstration only; learning writes introduce business operation identity in M3.
           operationId: trustedInput.scope.requestId + ':demo:' + call.callId,
-          signal,
+          signal: taskSignal,
+          timeoutMs: limits.toolTimeoutMs,
         });
         messages.push({ role: 'tool', observation });
         emit({ type: 'tool_finished', taskId: trustedInput.taskId, observation });
+        if (
+          observation.result.status === 'success' &&
+          descriptions.find((tool) => tool.name === call.name)?.kind === 'write' &&
+          dependencies.refreshFacts
+        ) {
+          const updated = dependencies.refreshFacts(observation, state());
+          if (
+            updated.scope.userId !== trustedInput.scope.userId ||
+            updated.scope.sessionId !== trustedInput.scope.sessionId ||
+            !Number.isSafeInteger(updated.stateVersion) ||
+            updated.stateVersion < 0 ||
+            (facts &&
+              (updated.scope.topicId !== facts.scope.topicId ||
+                updated.stateVersion < facts.stateVersion))
+          ) {
+            throw new Error('Invalid business snapshot refresh');
+          }
+          facts = freezeData(structuredClone(updated));
+        }
+        const afterTool = stopReason();
+        if (afterTool) {
+          return finish(afterTool);
+        }
       }
     }
-    round = 8;
     return finish('round_limit');
-  } catch {
+  } catch (error) {
+    if (error instanceof ContextOverflow) {
+      return finish('context_overflow');
+    }
     return finish('runtime_error');
+  } finally {
+    clearTimeout(deadlineTimer);
   }
 }

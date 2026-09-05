@@ -54,3 +54,40 @@ export function createDemoTool(): ToolDefinition {
     },
   };
 }
+
+export type DemoScenario = 'success' | 'fallback' | 'repeat' | 'cancel' | 'budget';
+/** Models are deterministic so changes in the loop remain visible without an API key. */
+export function createScenarioModel(scenario: DemoScenario): Model {
+  let round = 0;
+  return async (context, _signal, onDelta) => {
+    round += 1;
+    onDelta?.('demo round ' + round);
+    const results = context.messages.filter((message) => message.role === 'tool');
+    if (scenario === 'repeat') {
+      return {
+        kind: 'tools',
+        calls: [
+          { callId: 'repeat-' + round, name: 'lookup_concept', arguments: { topic: 'agent' } },
+        ],
+      };
+    }
+    if (scenario === 'fallback' && round === 1) {
+      return {
+        kind: 'tools',
+        calls: [{ callId: 'bad', name: 'lookup_concept', arguments: { topic: 'unknown' } }],
+      };
+    }
+    if (results.length === 0 || (scenario === 'fallback' && round === 2)) {
+      return {
+        kind: 'tools',
+        calls: [
+          { callId: 'lookup-' + round, name: 'lookup_concept', arguments: { topic: 'agent' } },
+        ],
+      };
+    }
+    return {
+      kind: 'final',
+      text: results.map((message) => JSON.stringify(message.observation.result)).join('\n'),
+    };
+  };
+}

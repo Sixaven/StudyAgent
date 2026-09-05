@@ -242,7 +242,7 @@ test('async timeout signals cancellation and hides late failure; pre-cancelled c
   assert.equal(executions, 1);
 });
 
-test('model failure, pre-cancel and basic round limit terminate clearly', async () => {
+test('model failure, pre-cancel and repeated calls terminate clearly', async () => {
   const failed = setup([]);
   assert.equal((await failed.agent.run(input)).reason, 'model_error');
   const controller = new AbortController();
@@ -255,6 +255,6 @@ test('model failure, pre-cancel and basic round limit terminate clearly', async 
     })),
   );
   const result = await looping.agent.run(input);
-  assert.equal(result.reason, 'round_limit');
-  assert.equal(result.state.round, 8);
+  assert.equal(result.reason, 'repeated_call');
+  assert.equal(result.state.round, 3);
 });

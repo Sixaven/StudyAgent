@@ -1,6 +1,6 @@
 # StudyAgent
 
-AI 新知识学习 Agent 的业务后端。当前实现学习状态、证据检索、可信来源采集和 SQLite 存储，通过本地脚本运行；Agent M1 已提供离线脚本模型与工具循环演示，后续 Agent 与 UI 任务独立推进。
+AI 新知识学习 Agent 的业务后端。当前实现学习状态、证据检索、可信来源采集和 SQLite 存储，通过本地脚本运行；Agent M1–M2 已提供离线模型循环、执行限制与上下文预算演示，后续 Agent 与 UI 任务独立推进。
 
 ## 开始使用
 
@@ -84,10 +84,10 @@ dist/                           编译生成目录，不手工编辑
 
 根目录的 `AGENTS.md` 定义开发约定。执行 `npm run format` 整理格式，`npm run format:check` 检查格式。目录变更已同步到 [业务 Task 清单](docs/tasks/business/business-layer-tasks.md)和 [Agent Task 清单](docs/tasks/agent/agent-layer-tasks.md)。任务 ID 和业务约定保持不变。
 
-## Agent M1 学习入口
+## Agent M1–M2 学习入口
 
-运行 npm run agent:demo，观察模型提出两个工具调用、Runtime 串行执行并回填、下一轮生成最终回复。该入口不访问真实模型或数据库。
+运行 npm run agent:demo，观察工具调用、结果回填与下一轮回复。M2 增加失败降级、重复到限、主动取消和预算裁剪演示；该入口不访问真实模型或数据库。详见 [Agent 使用说明](docs/agent-layer-usage.md) 和 [M2 验收记录](docs/acceptance/agent-milestone-2-acceptance.md)。
 
 代码入口为 scripts/demo/agent/agent-demo.ts；核心位于 src/agent/contracts.ts、src/agent/runtime/runtime.ts 和 src/agent/tools/tools.ts，组装位于 src/bootstrap/agent/create-agent.ts。检查位于 tests/agent/，演示辅助代码位于 scripts/support/agent/。
 
-参见 [Agent 使用说明](docs/agent-layer-usage.md) 和 [M1 验收记录](docs/acceptance/agent-milestone-1-acceptance.md)。上下文预算、真实模型和业务写入尚未实现。
+参见 [Agent 使用说明](docs/agent-layer-usage.md) 和 [M1 验收记录](docs/acceptance/agent-milestone-1-acceptance.md)。上下文预算与运行边界已在 M2 实现；真实模型和业务写入仍属后续任务。

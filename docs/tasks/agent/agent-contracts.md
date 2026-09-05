@@ -39,3 +39,13 @@ Runtime 的 requestId:demo:callId 只用于 M1 演示观测，不能用作学习
 
 M1 仅保留 8 轮基础边界、调用前取消检查和单工具超时。任务截止时间、模型请求超时、工具总数、重复调用策略和预算裁剪在 M2 实现；不要将本阶段当作完整生产运行保障。
 
+
+## M2 更新（2026-09-06）
+
+以上 M1 范围说明为历史记录。M2 已实现 deadline、model_timeout、tool_limit、repeated_call、context_overflow，配置见 runtime/limits.ts；round_limit 和取消仍保留。新增事件 context_built、model_delta、tool_started，task_finished 仍唯一。step_saved 等真实业务事件留到 M3，不为演示伪造保存记录。
+
+Model 第三个参数是可选文本增量回调；ContextSnapshot 增加来源片段、可信 facts 和预算报告。TaskInput 可以提供初始 facts/fragments，Runtime 更新后的 facts 独立于原始输入。写后刷新使用注入的 refreshFacts(observation,state)，只接受同范围不倒退的业务版本。工具返回值不能冒充可信快照。
+
+createAgent 默认构建只读预算快照；自定义构建器由调用方负责预算，注册表仍是工具集合唯一来源。取消中止于半批工具时，终态历史会保留未执行意图用于诊断，不再送模型；下一任务从业务事实开始，不重放这个半批协议。
+
+Evidence 原文既可存在已完成工具结果中，也可通过明确标记的 fragments 提供可裁剪视图。最新整批工具结果固定保留，过大的单批结果会 context_overflow，不能截断来源来硬塞。没有新增模型摘要、数据库或长期记忆。

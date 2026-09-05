@@ -2,7 +2,7 @@
 
 依据：[AI 新知识学习 Agent：架构与功能清单](https://vcn3s0sgzcjc.feishu.cn/docx/Aay7dXfS8o6P8Cx1GTPca16nnEh)，本会话读取版本 revision 203，重点为 7.2.1–7.2.3，并对照 7.1 的业务边界。
 
-格式遵循 [Task 编写约定](../task-format.md)，业务依赖引用 [业务层开发任务](../business/business-layer-tasks.md)。M1 已实现并通过验收；M2–M4 仍为规划，按实际交付勾选。
+格式遵循 [Task 编写约定](../task-format.md)，业务依赖引用 [业务层开发任务](../business/business-layer-tasks.md)。M1–M2 已实现并通过验收；M3–M4 仍为规划，按实际交付勾选。
 
 ## 范围与学习方式
 
@@ -161,6 +161,8 @@ M1 已创建对应源码、脚本与检查；后续目录按任务推进。任�
 
 阶段成果：同一演示可以观察上下文选择、工具失败后的下一轮决策、取消以及循环到限；不用真实业务服务即可学习这些机制。
 
+状态：已完成，2026-09-06；见 [M2 验收记录](../../acceptance/agent-milestone-2-acceptance.md)。
+
 ### AG-RUN-02：加入执行限制与统一运行事件
 
 任务职能：确保一次任务能在明确条件下停止，并能说明发生过什么。
@@ -172,13 +174,13 @@ M1 已创建对应源码、脚本与检查；后续目录按任务推进。任�
 - Runtime 运行保障和事件输出，不建设日志存储服务。
 
 文件与工作清单：
-- [ ] 新建 `src/agent/runtime/limits.ts`
+- [x] 新建 `src/agent/runtime/limits.ts`
   提供截止时间、最大模型轮次、工具调用总数、重复调用阈值和取消检查；重复判定使用工具名、规范化参数及可信作用域，不依赖每次变化的模型 callId。采用实现约定第 6 节默认值，判重同时包含业务状态版本。
-- [ ] 修改 `src/agent/runtime/runtime.ts`
+- [x] 修改 `src/agent/runtime/runtime.ts`
   在模型/工具调用前后及同轮工具之间检查限制，传播取消信号；未执行的调用不得标记成功，任务结束后不接收迟到输出继续推进。模型请求失败与协议无效分别给出明确行为，无法形成有效下一轮输入时结束任务。
-- [ ] 修改 `src/agent/runtime/runtime.ts`
+- [x] 修改 `src/agent/runtime/runtime.ts`
   统一发布开始、模型增量、工具开始/结束、最终结果和终止事件，每个工具调用只发布一次对应观测，终止事件只发布一次。事件接收方失败不触发业务重复写入；工具模块不自行写 Trace。
-- [ ] 修改 `scripts/support/agent/agent-fakes.ts`、`scripts/demo/agent/agent-demo.ts`
+- [x] 修改 `scripts/support/agent/agent-fakes.ts`、`scripts/demo/agent/agent-demo.ts`
   增加工具失败后替代调用、重复调用到限及主动取消场景；终端展示触发限制的原因，而不是只打印“失败”。
 
 ### AG-CTX-01：实现只读上下文与预算裁剪
@@ -192,13 +194,13 @@ M1 已创建对应源码、脚本与检查；后续目录按任务推进。任�
 - 上下文构建与快照更新，不引入长期记忆数据库或模型摘要调用。
 
 文件与工作清单：
-- [ ] 新建 `src/agent/runtime/context.ts`
+- [x] 新建 `src/agent/runtime/context.ts`
   从可信任务输入、基础业务事实和 RuntimeTaskState 构建只读 ContextSnapshot；标记来源、事实范围/版本与优先级，不保存另一份可变消息历史。原样携带工具机制给出的工具集。
-- [ ] 修改 `src/agent/runtime/context.ts`
+- [x] 修改 `src/agent/runtime/context.ts`
   先预留输出和工具描述预算，再按系统约束、当前动作/步骤、基础事实、近期往返、Evidence 和旧记录排序取舍。调用请求与对应结果成组保留或移除；保留证据原文及来源定位，不产生断裂消息。必要内容也装不下时返回明确预算不足，不无限裁剪重试。
-- [ ] 修改 `src/agent/runtime/runtime.ts`
+- [x] 修改 `src/agent/runtime/runtime.ts`
   调用上下文构建函数并处理预算不足；写工具成功后按契约更新可信基础快照，同范围新版事实替代旧事实，工具原始观测仍保留于任务记录。
-- [ ] 修改 `src/bootstrap/agent/create-agent.ts`、`scripts/demo/agent/agent-demo.ts`
+- [x] 修改 `src/bootstrap/agent/create-agent.ts`、`scripts/demo/agent/agent-demo.ts`
   接入 token 估算函数和可调预算，展示本轮保留/移除的内容类别及版本，不打印所有原始敏感内容。
 
 ## Milestone 3：用真实模型和内存业务完成学习交互
