@@ -2,7 +2,7 @@
 
 依据：[AI 新知识学习 Agent：架构与功能清单](https://vcn3s0sgzcjc.feishu.cn/docx/Aay7dXfS8o6P8Cx1GTPca16nnEh)，本会话读取版本 revision 202，重点为 7.1.1–7.1.4。
 
-格式遵循 [Task 编写约定](./task-format.md)。Milestone 1 已实现并完成阶段验收，后续阶段尚未执行；工作清单按实际实现情况勾选。下面的路径作为实现组织约定。
+格式遵循 [Task 编写约定](./task-format.md)。各阶段执行状态见对应 Milestone 的状态与验收记录；工作清单按实际实现情况勾选。下面的路径作为实现组织约定。
 
 ## 范围与目录约定
 
@@ -251,6 +251,10 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 
 阶段成果：固定资料可原子发布并查询证据；重复发布不增加版本，内容更新保留历史引用，检索失败与无匹配可区分。
 
+状态：已完成，2026-09-05。全量 22 项测试与 knowledge:demo 阶段演示通过，详见 [Milestone 3 验收记录](./milestone-3-acceptance.md)。
+
+实现组织补充：独立组装入口为 `src/bootstrap/knowledge.ts`，通过 `src/bootstrap/business.ts` 导出。原始文件路径复用 M1 已有 `rawFilesPath` 配置，不重复新增。当前固定资料是明确标记的合成验收样例，不作为真实官方学习资料。
+
 ### BIZ-KN-02：实现资料规范化与结构化切块
 
 任务职能：把统一资料正文转换成稳定版本输入及可回跳切块。
@@ -262,9 +266,9 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 通用资料处理，采集负责调用，不包含站点抓取逻辑。
 
 文件与工作清单：
-- [ ] 新建 `src/business/knowledge/normalization.ts`
+- [x] 新建 `src/business/knowledge/normalization.ts`
   统一元数据与正文表示，稳定来源 ID 优先、规范化 URL 回退；保留有语义的 URL 参数，不跨来源合并资料，基于清洗正文产生内容哈希。
-- [ ] 新建 `src/business/knowledge/chunking.ts`
+- [x] 新建 `src/business/knowledge/chunking.ts`
   以 2,000 字符为目标按章节与完整段落切块，不跨章节，保留章节路径、序号和原文定位；超长段落按句子切分，超长代码块、列表或单句单独完整保留，不固定重叠。字符计数和定位见实现规则第 4 节。
 
 ### BIZ-DB-03：实现资料版本、切块与全文索引存储
@@ -279,13 +283,13 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 知识数据和全文索引的 SQLite 实现。
 
 文件与工作清单：
-- [ ] 新建 `src/infrastructure/sqlite/schema/002-knowledge.ts`
+- [x] 新建 `src/infrastructure/sqlite/schema/002-knowledge.ts`
   创建资料、切块及全文索引结构；约束逻辑资料键与哈希唯一、版本内切块序号唯一、同一逻辑资料至多一个默认版本，索引覆盖标题、章节路径和正文。
-- [ ] 新建 `src/infrastructure/sqlite/knowledge-store.ts`
+- [x] 新建 `src/infrastructure/sqlite/knowledge-store.ts`
   实现版本判定、按版本读取、资料/切块/索引原子发布和默认版本切换；保留旧版本及切块，内容不变只更新抓取观测时间，正文不改写。
-- [ ] 新建 `src/infrastructure/sqlite/knowledge-search.ts`
+- [x] 新建 `src/infrastructure/sqlite/knowledge-search.ts`
   封装参数化全文查询、元数据过滤和当前版本限制，为知识服务返回候选及排序所需字段；隔离 SQL/索引语法和底层异常。
-- [ ] 修改 `src/infrastructure/sqlite/migrations.ts`
+- [x] 修改 `src/infrastructure/sqlite/migrations.ts`
   注册知识数据迁移。
 
 ### BIZ-KN-03：实现原始资料归档
@@ -299,11 +303,11 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 原始文件存储边界及本地实现。
 
 文件与工作清单：
-- [ ] 新建 `src/business/ingestion/raw-archive.ts`
+- [x] 新建 `src/business/ingestion/raw-archive.ts`
   声明原始响应写入和按归档标识读取能力，使用不透明标识关联候选和资料版本。
-- [ ] 新建 `src/infrastructure/raw-files/local-archive.ts`
+- [x] 新建 `src/infrastructure/raw-files/local-archive.ts`
   在受控目录安全归档原始字节和必要元信息，写入失败明确返回；处理重复归档与未发布文件，避免半文件作为成功结果。
-- [ ] 修改 `src/bootstrap/config.ts`
+- [x] 修改 `src/bootstrap/config.ts`
   纳入原始文件目录配置；Agent/UI 的证据输出不带该路径。
 
 ### BIZ-KN-04：实现知识发布服务
@@ -317,9 +321,9 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 知识服务的发布协调，不参与来源发现和网络重试。
 
 文件与工作清单：
-- [ ] 新建 `src/business/knowledge/publish-service.ts`
+- [x] 新建 `src/business/knowledge/publish-service.ts`
   实现 KnowledgePublishPort，校验规范化资料和切块完整性，协调版本幂等与存储原子发布；失败保持旧版本可用，不暴露半处理资料。
-- [ ] 修改 `src/business/knowledge/ports.ts`
+- [x] 修改 `src/business/knowledge/ports.ts`
   明确发布、新版本、重复跳过及失败的结果，并允许关联不透明原始归档标识。
 
 ### BIZ-KN-05：实现查询规范化与证据检索
@@ -333,13 +337,13 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 知识查询语义与结果组装，不生成课程或资讯摘要。
 
 文件与工作清单：
-- [ ] 新建 `src/business/knowledge/term-aliases.ts`
+- [x] 新建 `src/business/knowledge/term-aliases.ts`
   维护受控中英文术语别名及版本，使中文学习主题可命中英文资料。
-- [ ] 新建 `src/business/knowledge/query-policy.ts`
+- [x] 新建 `src/business/knowledge/query-policy.ts`
   按实现规则第 5 节限制查询 500 字符、补充词 3 项各 64 字符、展开后 10 项；学习默认 3 条上限 5，资讯默认 5 篇上限 10；资讯默认最近 30 天，日期未知不参与资讯或时间过滤。
-- [ ] 新建 `src/business/knowledge/query-service.ts`
+- [x] 新建 `src/business/knowledge/query-service.ts`
   实现 KnowledgeQueryPort；学习按 BM25 标题/章节/正文 5:3:1 排序，再按不同资料优先选择，同一资料最多 2 条；资讯以资料去重并按发布日期和来源类型排序，单篇 1–2 条所属证据。候选上限 50，稳定排序和空结果规则见实现规则第 5 节。
-- [ ] 新建 `src/business/knowledge/evidence.ts`
+- [x] 新建 `src/business/knowledge/evidence.ts`
   从资料及切块组装 Evidence，保留版本、原文、日期、URL 和定位，不单独持久化；区别库为空、筛选排除、无匹配和存储/索引不可用。
 
 ### BIZ-KN-06：接入检索事件、固定样例与本地入口
@@ -348,21 +352,21 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 
 前置依赖：
 - BIZ-KN-05：实现查询规范化与证据检索。
-- BIZ-LS-06：提供学习上下文与本地闭环入口。
+- BIZ-CORE-01：工程配置与公共契约；知识服务使用独立组装入口，不再把学习服务实现作为硬依赖。
 
 修改范围：
 - 知识模块观测、样例与组装，不承担全局 Trace 生命周期。
 
 文件与工作清单：
-- [ ] 新建 `src/business/knowledge/retrieval-events.ts`
+- [x] 新建 `src/business/knowledge/retrieval-events.ts`
   定义检索事件与接收边界，包含请求 ID、规范化词、策略版本、筛选、候选数量、最终版本/证据、耗时及状态。
-- [ ] 修改 `src/business/knowledge/query-service.ts`
+- [x] 修改 `src/business/knowledge/query-service.ts`
   在查询结束产生业务检索事件，不记录模型私有推理；事件与 Agent 工具执行事件区分，避免重复表示同一工具调用。
-- [ ] 新建 `fixtures/knowledge/documents.json`、`fixtures/knowledge/queries.json`
+- [x] 新建 `fixtures/knowledge/documents.json`、`fixtures/knowledge/queries.json`
   保存固定资料及查询样例，覆盖精确术语、中文别名、章节命中、时间过滤、同源去重、历史版本和无证据情形，作为设计要求的 RAG 评测输入。
-- [ ] 新建 `scripts/knowledge-demo.ts`
+- [x] 新建 `scripts/knowledge-demo.ts`
   提供固定资料发布、内容更新与证据查询入口，输出引用定位与结果状态。
-- [ ] 修改 `src/bootstrap/business.ts`、`package.json`
+- [x] 修改 `src/bootstrap/business.ts`、`package.json`
   组装发布与查询服务，添加本地命令。
 
 ## Milestone 4：接通白名单增量采集
