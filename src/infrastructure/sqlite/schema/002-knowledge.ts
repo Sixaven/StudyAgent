@@ -1,5 +1,9 @@
-import type { Migration } from '../migrations.js';
-export const knowledgeMigration: Migration = { version: 2, name: 'knowledge', sql: `
+import type { Migration } from '../connection/migrations.js';
+
+export const knowledgeMigration: Migration = {
+  version: 2,
+  name: 'knowledge',
+  sql: `
 CREATE TABLE knowledge_documents (
  id TEXT PRIMARY KEY, logical_key TEXT NOT NULL, content_hash TEXT NOT NULL,
  fetched_at TEXT NOT NULL, published_at TEXT, source_type TEXT NOT NULL,
@@ -12,4 +16,5 @@ CREATE TABLE knowledge_chunks (
  sequence INTEGER NOT NULL CHECK(sequence>=0), payload TEXT NOT NULL, UNIQUE(document_id, sequence)
 );
 CREATE VIRTUAL TABLE knowledge_fts USING fts5(title, section, body, chunk_id UNINDEXED, document_id UNINDEXED, tokenize='unicode61');
-` };
+`,
+};

@@ -1,7 +1,10 @@
-import type { Migration } from '../migrations.js';
+import type { Migration } from '../connection/migrations.js';
 
 /** Nested content is stored as JSON; generated keys keep indexes/FKs consistent with that content. */
-export const learningMigration: Migration = { version: 1, name: 'learning-state', sql: `
+export const learningMigration: Migration = {
+  version: 1,
+  name: 'learning-state',
+  sql: `
 CREATE TABLE topics (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, normalized_name TEXT NOT NULL UNIQUE,
   parent_id TEXT REFERENCES topics(id), CHECK(parent_id IS NULL OR parent_id <> id)
@@ -84,4 +87,5 @@ CREATE TABLE learning_state_versions (
   user_id TEXT NOT NULL, topic_id TEXT NOT NULL REFERENCES topics(id), version INTEGER NOT NULL CHECK(version >= 1),
   PRIMARY KEY(user_id,topic_id)
 );
-` };
+`,
+};

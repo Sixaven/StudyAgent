@@ -1,0 +1,88 @@
+# StudyAgent
+
+AI 新知识学习 Agent 的业务后端。当前实现学习状态、证据检索、可信来源采集和 SQLite 存储，通过本地脚本运行；Agent 与 UI 的规划独立维护。
+
+## 开始使用
+
+使用 Node 22.17+（22.x）。
+
+```sh
+npm ci
+npm test
+npm run business:demo
+```
+
+固定资料演示不需要网络；真实采集使用 `npm run ingest`。详细参数见 [业务层使用说明](docs/business-layer-usage.md)。
+
+## 目录导航
+
+```text
+src/
+  bootstrap/                    创建服务、注入依赖、管理资源生命周期
+  business/
+    learning/
+      domain/                   学习对象、会话状态转换
+      policies/                 评价聚合、掌握度和复习规则
+      ports/                    学习状态与主题存储接口
+      services/
+        session/                会话与步骤操作
+        settlement/             结算与复习管理
+        context-service.ts      范围限定的上下文读取
+        topic-service.ts        规范主题管理
+        service-support.ts      服务共用的校验和幂等执行
+      index.ts                  学习模块公开出口
+    knowledge/
+      domain/                   资料、切块、证据及结果类型
+      processing/               正文规范化和切块
+      retrieval/                查询规则、别名及证据组装
+      services/                 查询、发布及历史引用校验
+      ports/                    存储、查询、发布及检索事件契约
+      index.ts                  知识模块公开出口
+    ingestion/
+      domain/                   来源、候选、运行状态和来源注册
+      policies/                 质量检查与有限重试
+      ports/                    来源适配、运行存储及原始归档接口
+      services/                 单条资料流水线和整次运行编排
+      index.ts                  采集模块公开出口
+    shared/                     时钟、标识、业务错误等基础契约
+  infrastructure/
+    sqlite/
+      connection/               数据库连接、事务及迁移执行
+      schema/                   按版本排列的数据库结构
+      learning/                 学习与主题 SQL 实现
+      knowledge/                资料存储与全文检索实现
+      ingestion/                采集运行存储实现
+    sources/                    HTTP、Feed、Release 和正文解析
+    raw-files/                  原始响应文件归档
+    scheduling/                 单体定时采集
+scripts/
+  demo/                         学习、知识、组合业务演示
+  operations/                   数据库初始化与采集命令
+  acceptance/                   真实采集验收入口
+tests/
+  foundation/                   配置、事务、迁移及类型契约
+  business/                     学习、知识和采集模块检查
+  integration/                  跨模块业务闭环检查
+  support/                      并发检查用 worker
+docs/
+  tasks/
+    business/                   业务任务及实现决策
+    agent/                      Agent 规划及实现决策
+    task-format.md              共用任务格式
+  acceptance/                   五个业务 Milestone 的验收记录
+  reference/
+    design/                     原始设计文档读取快照
+    patches/                    飞书文档编辑用 XML 记录
+config/                         来源白名单配置
+fixtures/                       固定资料与查询样例
+var/                            本地运行数据，不入版本控制
+dist/                           编译生成目录，不手工编辑
+```
+
+每个源码目录通常不超过 4 个直接文件；根目录工具配置、同类验收记录属于合理例外。`sources/` 和 `bootstrap/` 各有 4 个相关文件，保持这一层即可。
+
+## 阅读和开发
+
+从 `scripts/demo/learning-demo.ts` 看调用方式，再看 `src/bootstrap/business.ts` 的组装，最后进入相应业务服务。业务服务依赖 ports 声明的能力，具体 SQL 和网络实现由 bootstrap 注入。
+
+根目录的 `AGENTS.md` 定义开发约定。执行 `npm run format` 整理格式，`npm run format:check` 检查格式。目录变更已同步到 [业务 Task 清单](docs/tasks/business/business-layer-tasks.md)和 [Agent Task 清单](docs/tasks/agent/agent-layer-tasks.md)。任务 ID 和业务约定保持不变。

@@ -1,5 +1,7 @@
 # 业务层使用说明
 
+完整目录说明见 [项目导航](../README.md)。源码按职责分层，脚本位于 `scripts/demo/`、`scripts/operations/` 和 `scripts/acceptance/`，npm 命令名称保持不变。
+
 从项目根目录运行。当前运行基线为 Node 22.17+（22.x）与 TypeScript，SQLite 使用 Node 内置驱动；仍会出现实验性提示。
 
 ## 本地入口
@@ -59,6 +61,6 @@ Evidence 按快照保存。`context.getReferences(userId, sessionId, {offset, li
 
 正常数据默认保存在 `var/studyagent.sqlite` 与 `var/raw/`。可配置 `STUDY_DATABASE_PATH`、`STUDY_RAW_FILES_PATH`、`STUDY_SQLITE_BUSY_TIMEOUT_MS`（默认 5000）。来源文件为 `config/sources.json`，管理入口可注入经校验的来源列表；配置更新后重建实例生效。
 
-定时采集使用 `npm run ingest -- schedule`，按 Ctrl+C 停止；一次采集、定向重跑、状态查询及来源限制见 [Milestone 4 验收记录](./tasks/milestone-4-acceptance.md)。HTTP 默认直连；本阶段真实验收只证明被执行的 Release 来源，未宣称 RSS 网络可用性已恢复。
+定时采集使用 `npm run ingest -- schedule`，按 Ctrl+C 停止；一次采集、定向重跑、状态查询及来源限制见 [Milestone 4 验收记录](./acceptance/milestone-4-acceptance.md)。HTTP 默认直连；本阶段真实验收只证明被执行的 Release 来源，未宣称 RSS 网络可用性已恢复。
 
 学习操作错误通过 BusinessError.code 区分 invalid_input、not_found、conflict、unavailable 等。检索结果 found/no_evidence/unavailable 保持不同语义，非法查询参数直接拒绝；发布结果为 published/unchanged/invalid_input/unavailable。上层按状态生成提示，不泄漏 SQL 或原始驱动错误，也不将 unavailable 解释为没有资料。
