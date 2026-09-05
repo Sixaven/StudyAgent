@@ -26,6 +26,17 @@ export function demoKnowledge(query: string): KnowledgeResult {
 export function createLearningScript(): Model {
   let serial = 0;
   return async (context) => {
+    // Facts survive history pruning; a finished write must not restart the script.
+    const facts = context.facts?.data as
+      | {
+          completion?: unknown;
+          currentStep?: { status?: string };
+        }
+      | undefined;
+    const evaluating = context.tools.some((tool) => tool.name === 'submit_evaluation');
+    if (facts?.completion || (!evaluating && facts?.currentStep?.status === 'awaiting_answer')) {
+      return { kind: 'final', text: '演示步骤已保存，请查看当前会话。' };
+    }
     const tools = context.messages.filter((message) => message.role === 'tool');
     const has = (name: string) =>
       tools.some(
@@ -40,6 +51,17 @@ export function createLearningScript(): Model {
     if (!has('search_evidence')) {
       return call('search_evidence', { query: 'Agent', count: 1 });
     }
+    const retrieval = tools.find((message) => message.observation.toolName === 'search_evidence')
+      ?.observation.result;
+    const data = retrieval?.status === 'success' ? retrieval.data : null;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { kind: 'final', text: '检索未成功，未生成教学内容。' };
+    }
+    const found = data as { status?: string; evidence?: { evidenceId: string }[] };
+    const evidenceId = found.evidence?.[0]?.evidenceId;
+    if (found.status !== 'found' || !evidenceId) {
+      return { kind: 'final', text: '资料不足，未生成教学内容。' };
+    }
     if (canEvaluate && !has('submit_evaluation')) {
       return call('submit_evaluation', {
         result: 'correct',
@@ -51,14 +73,14 @@ export function createLearningScript(): Model {
         return call('save_step', {
           kind: 'summary',
           content: '演示总结：模型提出调用意图，Runtime 执行受控工具。',
-          evidenceIds: [demoEvidenceId],
+          evidenceIds: [evidenceId],
         });
       }
       return call('save_step', {
         kind: 'question',
         content: '演示题：谁负责执行模型提出的工具调用？',
         assessmentLevel: 1,
-        evidenceIds: [demoEvidenceId],
+        evidenceIds: [evidenceId],
       });
     }
     if (canEvaluate && !has('complete_session')) {

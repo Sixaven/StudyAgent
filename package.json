@@ -21,7 +21,8 @@
     "format": "prettier --write \"src/**/*.ts\" \"scripts/**/*.ts\" \"tests/**/*.ts\" \"fixtures/agent/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.ts\" \"tests/**/*.ts\" \"fixtures/agent/**/*.ts\"",
     "agent:demo": "npm run build && node dist/scripts/demo/agent/agent-demo.js",
-    "agent:learning": "npm run build && node dist/scripts/demo/agent/learning-demo.js"
+    "agent:learning": "npm run build && node dist/scripts/demo/agent/learning-demo.js",
+    "agent:persistent": "npm run build && node dist/scripts/demo/agent/agent-learning-demo.js"
   },
   "keywords": [],
   "author": "",
