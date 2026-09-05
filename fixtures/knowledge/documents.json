@@ -1,0 +1,20 @@
+[
+  {
+    "sourceId": "fixture-mcp", "stableId": "mcp-guide", "url": "https://example.org/fixtures/mcp", "title": "MCP fixture guide",
+    "sourceType": "official_documentation", "publisher": "Synthetic acceptance fixture — not an official source",
+    "publishedAt": "2026-09-01T00:00:00.000Z", "fetchedAt": "2026-09-05T00:00:00.000Z",
+    "body": "# MCP\n\nThis synthetic fixture describes the Model Context Protocol for retrieval checks. It is authored for this project and must not be presented as an official document.\n\n## Transport\n\nTransportfixture describes a sample transport section. The original fragment is preserved with its section path and character offsets for citation checks.\n\n## Tools\n\nTool calling is represented by a complete structured request. This sample exists to exercise multiple chunks from one source without inventing a real citation.\n"
+  },
+  {
+    "sourceId": "fixture-release", "stableId": "release-1", "url": "https://example.org/fixtures/release", "title": "Agent MCP release fixture",
+    "sourceType": "official_release", "publisher": "Synthetic acceptance fixture — not an official source",
+    "publishedAt": "2026-09-03T00:00:00.000Z", "fetchedAt": "2026-09-05T00:00:00.000Z",
+    "body": "# Release fixture\n\nThis synthetic agent release mentions MCP and tool calling solely to exercise source diversity and publication date ordering. It has no relationship to a real vendor release and is not factual learning material.\n"
+  },
+  {
+    "sourceId": "fixture-rag", "stableId": "rag-guide", "url": "https://example.org/fixtures/rag", "title": "RAG fixture",
+    "sourceType": "official_blog", "publisher": "Synthetic acceptance fixture — not an official source",
+    "publishedAt": null, "fetchedAt": "2026-09-05T00:00:00.000Z",
+    "body": "# RAG fixture\n\nRetrieval augmented generation is the phrase used by this synthetic fixture to check a controlled Chinese alias. The publication date is intentionally unknown; this document must not appear as recent news based on its fetch time.\n"
+  }
+]

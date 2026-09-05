@@ -1,0 +1,10 @@
+[
+  { "name": "exact term and source diversity", "query": { "requestId": "exact", "intent": "learning", "query": "MCP", "count": 5 }, "status": "found", "minimumDocuments": 2 },
+  { "name": "Chinese alias", "query": { "requestId": "alias", "intent": "learning", "query": "模型上下文协议" }, "status": "found", "minimumDocuments": 2 },
+  { "name": "section hit", "query": { "requestId": "section", "intent": "question", "query": "Transportfixture" }, "status": "found", "section": "Transport" },
+  { "name": "unknown date allowed for learning", "query": { "requestId": "rag", "intent": "learning", "query": "检索增强生成" }, "status": "found" },
+  { "name": "recent news", "query": { "requestId": "news", "intent": "news", "query": "" }, "status": "found", "minimumDocuments": 2 },
+  { "name": "date filter", "query": { "requestId": "date", "intent": "learning", "query": "MCP", "filter": { "from": "2026-09-02T00:00:00.000Z", "to": "2026-09-04T00:00:00.000Z" } }, "status": "found", "minimumDocuments": 1 },
+  { "name": "no match", "query": { "requestId": "none", "intent": "learning", "query": "nonexistentquasar" }, "status": "no_evidence", "reason": "no_match" },
+  { "name": "excluded by filter", "query": { "requestId": "excluded", "intent": "learning", "query": "MCP", "filter": { "sourceTypes": ["paper_abstract"] } }, "status": "no_evidence", "reason": "filtered_out" }
+]
