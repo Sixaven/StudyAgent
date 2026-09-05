@@ -9,7 +9,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run build && node --test dist/tests/*.test.js",
     "db:init": "npm run build && node dist/scripts/db-init.js",
-    "knowledge:demo": "npm run build && node dist/scripts/knowledge-demo.js"
+    "knowledge:demo": "npm run build && node dist/scripts/knowledge-demo.js",
+    "learning:demo": "npm run build && node dist/scripts/learning-demo.js"
   },
   "keywords": [],
   "author": "",

@@ -36,4 +36,11 @@ export class ContextService {
     }));
   }
   pendingReviews(userId: string, page: PageRequest = { limit: 20 }) { requireText(userId, 'userId'); return this.store.listPendingReviews(userId, page); }
+  getHistory(scope: UserTopicScope, kind: 'sessions' | 'mastery' | 'reviews', page: PageRequest = { limit: 20 }) {
+    requireText(scope.userId, 'userId'); requireText(scope.topicId, 'topicId');
+    if (!['sessions', 'mastery', 'reviews'].includes(kind)) throw new BusinessError('invalid_input', 'Invalid history kind');
+    return this.store.transaction(tx => ({ scope, stateVersion: tx.getStateVersion(scope), kind,
+      records: kind === 'sessions' ? tx.listSessions(scope, page) : kind === 'mastery' ? tx.listMasteryChanges(scope, page) : tx.listReviewHistory(scope, page),
+    }));
+  }
 }

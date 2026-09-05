@@ -130,6 +130,8 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 
 阶段成果：使用本地结构化输入完成“主题 → 会话 → 步骤与评价 → 完成结算 → 复习”，进程重启后能读取已保存状态。
 
+执行状态：已完成并通过阶段验收（2026-09-05）。详见 [Milestone 2 验收记录](./milestone-2-acceptance.md)。领域模型已具备的字段直接复用，文件完成标记表示能力落实，不要求对已有正确文件制造改动。
+
 ### BIZ-LS-02：实现掌握度与复习计算规则
 
 任务职能：将结构化评价转为可解释的掌握度和复习安排。
@@ -141,13 +143,13 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 纯业务规则，不读写数据库或调用模型。
 
 文件与工作清单：
-- [ ] 新建 `src/business/learning/evaluation.ts`
+- [x] 新建 `src/business/learning/evaluation.ts`
   校验题目生成时固定的 assessmentLevel（1–4）与 correct/partial/incorrect 评价；仅题目和实践参与，非法评价拒绝提交，正确结果取最高考查等级，文字反馈不参与计算。
-- [ ] 新建 `src/business/learning/mastery-policy.ts`
+- [x] 新建 `src/business/learning/mastery-policy.ts`
   按实现规则第 1 节计算 max(L, min(L + 1, H))，无正确结果不变，等级范围 0–4，并返回决策原因。
-- [ ] 新建 `src/business/learning/review-policy.ts`
+- [x] 新建 `src/business/learning/review-policy.ts`
   任一错误/部分正确时 1 天，全部正确按等级 1–4 对应 2/5/10/21 天；首次无评价 1 天，非首次无评价保留现有安排、缺失则补 1 天。按实现规则第 1 节处理复习无评价和过期安排，使用传入 UTC 结算时间。
-- [ ] 修改 `src/business/learning/models.ts`
+- [x] 修改 `src/business/learning/models.ts`
   纳入确认的结构化评价与决策结果类型。
 
 ### BIZ-DB-02：实现学习数据表与存储适配
@@ -162,13 +164,13 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 学习状态和规范主题的 SQLite 实现。
 
 文件与工作清单：
-- [ ] 新建 `src/infrastructure/sqlite/schema/001-learning.ts`
+- [x] 新建 `src/infrastructure/sqlite/schema/001-learning.ts`
   创建主题、别名、会话、步骤、掌握度、复习任务及历史表，支持操作重放记录、输入比对和学习状态版本；约束步骤顺序、用户主题掌握度和唯一待复习任务，历史不参与待办唯一约束。
-- [ ] 新建 `src/infrastructure/sqlite/learning-store.ts`
+- [x] 新建 `src/infrastructure/sqlite/learning-store.ts`
   实现学习状态端口、事务作用域、条件更新及幂等结果读取；步骤保存完整正文、答案、评价、时间与引用快照。
-- [ ] 新建 `src/infrastructure/sqlite/topic-store.ts`
+- [x] 新建 `src/infrastructure/sqlite/topic-store.ts`
   实现规范主题、别名、父主题及关联读取，不使用原始主题文本作为掌握度键。
-- [ ] 修改 `src/infrastructure/sqlite/migrations.ts`
+- [x] 修改 `src/infrastructure/sqlite/migrations.ts`
   注册学习数据迁移。
 
 ### BIZ-LS-03：实现规范主题与会话创建
@@ -182,9 +184,9 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 主题管理与会话创建，不引入模型主题解析。
 
 文件与工作清单：
-- [ ] 新建 `src/business/learning/topic-service.ts`
+- [x] 新建 `src/business/learning/topic-service.ts`
   按规范主题或明确别名查找主题，提供受控创建能力；无法明确匹配时返回结果供调用方处理，不擅自合并主题。
-- [ ] 新建 `src/business/learning/session-service.ts`
+- [x] 新建 `src/business/learning/session-service.ts`
   校验用户作用域、时长、目标和规范主题关联，创建会话，保存原始请求及触发方式；operationId 同输入重放、不同输入冲突；已有未完成复习会话时复用，已完成会话不重新打开。
 
 ### BIZ-LS-04：实现步骤提交、中断与恢复
@@ -198,13 +200,13 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 会话状态机与步骤记录，不处理半次模型流式输出。
 
 文件与工作清单：
-- [ ] 新建 `src/business/learning/session-state.ts`
+- [x] 新建 `src/business/learning/session-state.ts`
   定义进行中、等待回答、中断、失败和已完成之间的合法转换；有待回答步骤时恢复原问题并进入等待回答，否则回到进行中；已完成为只读终态。
-- [ ] 新建 `src/business/learning/step-service.ts`
+- [x] 新建 `src/business/learning/step-service.ts`
   保存完整步骤、考查等级和关联引用快照，校验步骤顺序及当前状态；仅在等待回答时首次保存答案与结构化评价，同一步骤相同原始答案返回原结果，不同答案 conflict，不覆盖首次评价；提供调用模型前查询已提交结果的能力。
-- [ ] 修改 `src/business/learning/session-service.ts`
+- [x] 修改 `src/business/learning/session-service.ts`
   增加中断、失败标记、恢复与重试；只恢复已持久化业务事实，中断或失败不结算掌握度与复习任务。
-- [ ] 修改 `src/business/learning/learning-store.ts`、`src/infrastructure/sqlite/learning-store.ts`
+- [x] 修改 `src/business/learning/learning-store.ts`、`src/infrastructure/sqlite/learning-store.ts`
   补齐已确认的条件写入及重复提交支持，事务中校验步骤与会话状态。
 
 ### BIZ-LS-05：实现会话完成的原子结算
@@ -218,13 +220,13 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 学习完成用例与跨对象事务。
 
 文件与工作清单：
-- [ ] 新建 `src/business/learning/completion-service.ts`
+- [x] 新建 `src/business/learning/completion-service.ts`
   在同一事务中校验可完成状态和无待回答步骤，读取有效评价，调用规则，更新掌握度及变更记录、替换待复习安排并写入完成结果；重复完成返回已有结果，失败整体回滚。
-- [ ] 新建 `src/business/learning/review-service.ts`
+- [x] 新建 `src/business/learning/review-service.ts`
   按实现规则第 3 节管理 pending/completed/cancelled；启动关联会话但保持 pending，重复启动复用；完成旧任务后安排下一次，跳过取消且不自动补任务，主动学习结果替代原安排，保存终止原因及历史。已启动后跳过与无评价结算按规则中的例外处理。
-- [ ] 修改 `src/business/learning/session-service.ts`
+- [x] 修改 `src/business/learning/session-service.ts`
   接入复习触发创建，校验任务与用户、主题的归属并避免重复启动。
-- [ ] 修改 `src/business/learning/learning-store.ts`、`src/infrastructure/sqlite/learning-store.ts`
+- [x] 修改 `src/business/learning/learning-store.ts`、`src/infrastructure/sqlite/learning-store.ts`
   补齐结算结果和历史的原子存取；并发完成通过条件更新及唯一约束保持单次结算。
 
 ### BIZ-LS-06：提供学习上下文与本地闭环入口
@@ -238,13 +240,13 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 学习读取接口、依赖组装及本地脚本。
 
 文件与工作清单：
-- [ ] 新建 `src/business/learning/context-service.ts`
+- [x] 新建 `src/business/learning/context-service.ts`
   返回当前会话与步骤、主题掌握度和复习摘要，以及事实范围和事务内推进的状态版本；提供已提交结果、有范围限制的历史与档案读取，按用户和主题过滤，避免默认加载所有历史。
-- [ ] 新建 `src/bootstrap/business.ts`
+- [x] 新建 `src/bootstrap/business.ts`
   组装数据库、时钟、标识及学习服务；提供资源关闭入口，调用方不直接操作数据库。
-- [ ] 新建 `scripts/learning-demo.ts`
+- [x] 新建 `scripts/learning-demo.ts`
   使用明确的结构化步骤与评价走通学习结算，支持读取已存会话、待复习和中断恢复；示例数据与真实用户数据隔离。
-- [ ] 修改 `package.json`
+- [x] 修改 `package.json`
   添加学习闭环本地执行命令。
 
 ## Milestone 3：发布可追溯资料并提供证据检索
