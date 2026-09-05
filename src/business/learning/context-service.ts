@@ -4,6 +4,12 @@ import { requireSession, requireText } from './service-support.js';
 
 export class ContextService {
   constructor(private readonly store: LearningStore) {}
+  /** Saved snapshots remain readable after the source current version changes. */
+  getReferences(userId: string, sessionId: string, page: { offset: number; limit: number }) {
+    const result = this.getSteps(userId, sessionId, page);
+    return { scope: result.scope, stateVersion: result.stateVersion,
+      steps: result.steps.map(step => ({ stepId: step.id, sequence: step.sequence, references: structuredClone(step.references) })) };
+  }
   getSession(userId: string, sessionId: string) {
     return this.store.transaction(tx => {
       const session = requireSession(tx, userId, sessionId);

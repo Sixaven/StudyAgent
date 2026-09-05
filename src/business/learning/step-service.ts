@@ -1,5 +1,6 @@
 import { BusinessError, utcTimestamp } from '../shared/contracts.js';
 import type { Evidence } from '../knowledge/models.js';
+import type { ReferenceValidator } from '../knowledge/reference-service.js';
 import type { AssessmentLevel, Evaluation, LearningStep } from './models.js';
 import { validateAssessmentLevel, validateEvaluation } from './evaluation.js';
 import { executeOperation, now, requireSession, requireText, updateSession, type LearningDependencies } from './service-support.js';
@@ -22,12 +23,14 @@ function validateReferences(references: readonly Evidence[]): void {
   }
 }
 export class StepService {
-  constructor(private readonly deps: LearningDependencies) {}
+  constructor(private readonly deps: LearningDependencies, private readonly references?: ReferenceValidator) {}
   append(input: AppendStepInput): LearningStep {
     return executeOperation(this.deps.store, { userId: input.userId, resourceId: input.sessionId, action: 'append_step', operationId: input.operationId }, input, tx => {
       const session = requireSession(tx, input.userId, input.sessionId);
       if (session.status !== 'in_progress') throw new BusinessError('conflict', 'Session is not ready for a new step');
       requireText(input.content, 'content'); validateReferences(input.references);
+      if (input.references.length > 5) throw new BusinessError('invalid_input', 'At most five references per step');
+      for (const reference of input.references) this.references?.validate(reference);
       if (!['explanation', 'feedback', 'summary', 'question', 'practice'].includes(input.kind)) throw new BusinessError('invalid_input', 'Invalid step kind');
       const steps = tx.listSteps(input.userId, input.sessionId);
       if (!Number.isInteger(input.sequence) || input.sequence !== steps.length) throw new BusinessError('conflict', 'Unexpected step sequence');

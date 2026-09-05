@@ -510,6 +510,8 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 
 阶段成果：真实来源发布的证据可绑定学习步骤；更新资料后，当前检索使用新版本，既有学习记录仍可展示原版本证据。
 
+状态：已完成，2026-09-05。全部 35 项测试及真实来源组合验收通过，见 [Milestone 5 验收记录](./milestone-5-acceptance.md)。
+
 ### BIZ-INT-01：集成业务层入口与历史引用
 
 任务职能：向后续 Agent/API 提供稳定业务入口，并连通采集、检索和学习记录。
@@ -523,18 +525,24 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 模块公开出口、引用绑定、依赖组装和本地组合入口。
 
 文件与工作清单：
-- [ ] 新建 `src/business/learning/index.ts`、`src/business/knowledge/index.ts`、`src/business/ingestion/index.ts`
+- [x] 新建 `src/business/learning/index.ts`、`src/business/knowledge/index.ts`、`src/business/ingestion/index.ts`
   仅导出调用方需要的服务契约和领域结果；明确查询、发布与采集管理能力的不同调用方，后续工具层只注册允许暴露的能力。
-- [ ] 修改 `src/business/learning/step-service.ts`、`src/business/learning/context-service.ts`
+- [x] 修改 `src/business/learning/step-service.ts`、`src/business/learning/context-service.ts`
   接入真实 Evidence 的版本、切块及定位快照；历史展示保留当时引用，不随当前版本切换而改绑；提供范围明确的读取结果。
-- [ ] 修改 `src/bootstrap/business.ts`
+- [x] 修改 `src/bootstrap/business.ts`
   完成业务层依赖组装、可替换时钟/端口注入和关闭处理；不让调用方承担数据库事务协调。
-- [ ] 新建 `scripts/business-demo.ts`
+- [x] 新建 `scripts/business-demo.ts`
   串联已发布资料检索、保存引用步骤、结构化评价与学习结算；支持查看资料更新前后的引用，输入评价由本地样例提供。
-- [ ] 修改 `package.json`
+- [x] 修改 `package.json`
   添加组合业务入口命令。
-- [ ] 新建 `docs/business-layer-usage.md`
+- [x] 新建 `docs/business-layer-usage.md`
   记录实际实现后的启动方式、来源配置、公开能力、错误状态、运行数据位置和资源关闭方式，供 Agent/API 接入使用。
+- [x] 新建 `src/business/knowledge/reference-service.ts`
+  通过窄读取边界校验真实不可变版本的引用，避免业务步骤保存伪造证据。
+- [x] 修改 `src/bootstrap/ingestion.ts`
+  支持外层注入共享连接并明确关闭所有权，独立入口保持兼容。
+- [x] 新建 `tests/business-integration.test.ts`、`docs/tasks/milestone-5-acceptance.md`
+  覆盖跨模块引用、重启及关闭生命周期，并记录整体阶段验收结果。
 
 ## 依赖与推进说明
 

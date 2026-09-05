@@ -18,16 +18,17 @@ import { ArticleContentParser } from '../infrastructure/sources/content-parser.j
 import type { AppConfig } from './config.js';
 import type { Sleeper } from '../business/ingestion/retry-policy.js';
 export function loadSources(path = resolve('config/sources.json')): readonly SourceConfig[] { return sourceRegistry(JSON.parse(readFileSync(path, 'utf8'))); }
-export function createIngestion(config: AppConfig, sources: readonly SourceConfig[], options: { http?: HttpClient; clock?: Clock; sleeper?: Sleeper } = {}) {
-  const validated = sourceRegistry(sources), database = new SqliteDatabase(config.databasePath, config.sqliteBusyTimeoutMs);
+export function createIngestion(config: AppConfig, sources: readonly SourceConfig[], options: { http?: HttpClient; clock?: Clock; sleeper?: Sleeper; database?: SqliteDatabase } = {}) {
+  const validated = sourceRegistry(sources), database = options.database ?? new SqliteDatabase(config.databasePath, config.sqliteBusyTimeoutMs);
+  const close = () => { if (!options.database) database.close(); };
   try {
     migrate(database);
     const settings = loadIngestionSettings();
     const http = options.http ?? new SafeHttpClient(settings.timeoutMs, settings.maxBytes), store = new SqliteIngestionStore(database);
     const pipeline = new IngestionPipeline(new LocalArchive(config.rawFilesPath), new ArticleContentParser(), new PublishService(new SqliteKnowledgeStore(database), validated.filter(s => s.enabled).map(s => s.id)), options.sleeper);
     const service = new IngestionRunService(validated, { github: new GithubReleaseAdapter(http), feed: new FeedAdapter(http) }, store, pipeline, options.clock ?? { now: () => utcTimestamp(new Date().toISOString()) }, options.sleeper);
-    return { service, store, settings, close: () => database.close() };
-  } catch (e) { database.close(); throw e; }
+    return { service, store, settings, close };
+  } catch (e) { close(); throw e; }
 }
 export function loadIngestionSettings(env: NodeJS.ProcessEnv = process.env) {
   const integer = (key: string, fallback: number, max: number) => {
