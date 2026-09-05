@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import type { SqliteDatabase } from './database.js';
 import { learningMigration } from './schema/001-learning.js';
 import { knowledgeMigration } from './schema/002-knowledge.js';
+import { ingestionMigration } from './schema/003-ingestion.js';
 export interface Migration { readonly version: number; readonly name: string; readonly sql: string }
 /** Business table migrations are added by Milestones 2–4. */
-export const migrations: readonly Migration[] = [learningMigration, knowledgeMigration];
+export const migrations: readonly Migration[] = [learningMigration, knowledgeMigration, ingestionMigration];
 export function migrate(database: SqliteDatabase, definitions: readonly Migration[] = migrations): readonly number[] {
   const ordered = [...definitions].sort((a, b) => a.version - b.version);
   if (ordered.some((m, i) => !Number.isSafeInteger(m.version) || m.version <= 0 || !m.name.trim() || !m.sql.trim() || ordered[i - 1]?.version === m.version)) throw new Error('Invalid or duplicate migration definition');

@@ -373,6 +373,8 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 
 ## Milestone 4：接通白名单增量采集
 
+状态：已完成。验收见 [Milestone 4 验收记录](./milestone-4-acceptance.md)。
+
 阶段成果：从配置的真实来源发现、获取、归档和发布资料，重复运行保持幂等，失败来源不阻断其他来源。
 
 ### BIZ-IN-01：定义来源配置与采集边界
@@ -387,15 +389,15 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 采集领域与版本化来源配置。
 
 文件与工作清单：
-- [ ] 新建 `src/business/ingestion/models.ts`
+- [x] 新建 `src/business/ingestion/models.ts`
   定义来源、候选、runId、来源/条目阶段、结果计数与失败信息；稳定 ID、日期及正文获取信息具有统一表示。
-- [ ] 新建 `src/business/ingestion/source-registry.ts`
+- [x] 新建 `src/business/ingestion/source-registry.ts`
   加载并校验来源名称、类型、入口、可信等级、标签、启用状态、频率、范围和增量发现方式；来源不由 Agent 改写。
-- [ ] 新建 `src/business/ingestion/source-adapter.ts`
+- [x] 新建 `src/business/ingestion/source-adapter.ts`
   声明列出候选与获取原始响应的适配器契约，明确分页和增量状态；不允许适配器直接切块或写索引。
-- [ ] 新建 `src/business/ingestion/ingestion-store.ts`
+- [x] 新建 `src/business/ingestion/ingestion-store.ts`
   声明运行、来源、条目状态和增量游标的持久化能力，支持按来源/条目重跑。
-- [ ] 新建 `config/sources.json`
+- [x] 新建 `config/sources.json`
   按实现规则第 6 节配置 MCP TypeScript SDK、OpenAI Agents Python 官方 Release（每 6 小时）及 Hugging Face 官方博客 RSS（每 24 小时），落实仓库、文章路径和主题范围；实际获取失败记录原因，不自动扩大白名单。
 
 ### BIZ-DB-04：持久化采集运行与增量状态
@@ -410,11 +412,11 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 采集运行记录的 SQLite 实现。
 
 文件与工作清单：
-- [ ] 新建 `src/infrastructure/sqlite/schema/003-ingestion.ts`
+- [x] 新建 `src/infrastructure/sqlite/schema/003-ingestion.ts`
   保存运行、来源、候选阶段、失败原因、重试次数和游标；使用稳定标识关联资料版本及归档记录。
-- [ ] 新建 `src/infrastructure/sqlite/ingestion-store.ts`
+- [x] 新建 `src/infrastructure/sqlite/ingestion-store.ts`
   实现运行写入、进度更新、失败条目读取及游标提交；游标推进不能使未处理条目永久遗漏，发布成功但记录中断可通过版本幂等重跑。
-- [ ] 修改 `src/infrastructure/sqlite/migrations.ts`
+- [x] 修改 `src/infrastructure/sqlite/migrations.ts`
   注册采集记录迁移。
 
 ### BIZ-IN-02：实现受控网络获取及结构化来源适配
@@ -428,13 +430,13 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 网络客户端和结构化来源适配器。
 
 文件与工作清单：
-- [ ] 新建 `src/infrastructure/sources/http-client.ts`
+- [x] 新建 `src/infrastructure/sources/http-client.ts`
   实现来源范围校验、重定向目标校验、超时、响应大小限制及明确网络/限流错误，凭据不写入运行日志。
-- [ ] 新建 `src/infrastructure/sources/feed-adapter.ts`
+- [x] 新建 `src/infrastructure/sources/feed-adapter.ts`
   解析 RSS/Atom 候选及稳定 GUID；按配置获取正文，保留发布日期与来源元信息，不把摘要误当完整正文。
-- [ ] 新建 `src/infrastructure/sources/github-release-adapter.ts`
+- [x] 新建 `src/infrastructure/sources/github-release-adapter.ts`
   从明确仓库的官方 API 获取 Release，处理分页及增量标识，保留 Release ID、版本链接和正文。
-- [ ] 修改 `package.json`、`package-lock.json`
+- [x] 修改 `package.json`、`package-lock.json`
   按实际需要添加结构化响应解析依赖。
 
 ### BIZ-IN-03：实现来源正文解析与受控 HTML 扩展
@@ -451,11 +453,11 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 首批来源采用 RSS/API，独立 HTML 更新页轮询当前不适用，不创建对应适配器；RSS 文章 HTML 正文解析仍包含在本 task 内。保留该扩展边界，后续有适合的已批准来源时再实现。
 
 文件与工作清单：
-- [ ] 新建 `src/infrastructure/sources/content-parser.ts`
+- [x] 新建 `src/infrastructure/sources/content-parser.ts`
   解析来源提供的 HTML/Markdown 正文，保留标题层级、段落、代码块、列表和回跳定位，清理导航与无关内容；解析失败明确返回。
-- [ ] 修改 `src/infrastructure/sources/feed-adapter.ts`、`src/infrastructure/sources/github-release-adapter.ts`
+- [x] 修改 `src/infrastructure/sources/feed-adapter.ts`、`src/infrastructure/sources/github-release-adapter.ts`
   接入统一正文解析结果，并保持适配器只负责来源发现和获取的边界。
-- [ ] 修改 `package.json`、`package-lock.json`
+- [x] 修改 `package.json`、`package-lock.json`
   按需加入正文解析依赖。
 
 ### BIZ-IN-04：编排采集、去重与发布流水线
@@ -471,11 +473,11 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 确定性采集编排，不生成摘要或通知。
 
 文件与工作清单：
-- [ ] 新建 `src/business/ingestion/quality-policy.ts`
+- [x] 新建 `src/business/ingestion/quality-policy.ts`
   校验白名单、正文至少 100 个非空白 Unicode 字符、必要元数据与定位信息；过短条目记 too_short，其他失败附带明确阶段和原因。
-- [ ] 新建 `src/business/ingestion/pipeline.ts`
+- [x] 新建 `src/business/ingestion/pipeline.ts`
   组织发现、获取、原始归档、解析、质量检查、规范化、版本去重、切块与发布；复用知识模块规则，通过 KnowledgePublishPort 发布，不访问 SQLite 或索引实现。
-- [ ] 新建 `src/business/ingestion/run-service.ts`
+- [x] 新建 `src/business/ingestion/run-service.ts`
   为运行创建 runId，记录来源和条目状态，汇总发布/跳过/失败数量，按持久化结果推进增量状态；来源或条目失败独立处理。
 
 ### BIZ-IN-05：加入调度、有限重试与定向重跑
@@ -489,16 +491,20 @@ Demo 范围维持原技术方案；23 个 task 表示拆分粒度，不代表扩
 - 单体运行保障，不引入队列或分布式编排。
 
 文件与工作清单：
-- [ ] 新建 `src/business/ingestion/retry-policy.ts`
+- [x] 新建 `src/business/ingestion/retry-policy.ts`
   临时网络错误、超时、429 和 5xx 最多额外重试 2 次，默认退避 1/3 秒；429 遵循 Retry-After，超过 60 秒延至下一次允许尝试时间。单请求 15 秒、响应 5 MiB 上限；其余错误按实现规则第 6 节直接记录。
-- [ ] 修改 `src/business/ingestion/run-service.ts`
+- [x] 修改 `src/business/ingestion/run-service.ts`
   接入重试与按来源/条目重跑，重复发布由版本及哈希约束去重；重跑不依赖用户修改数据库。
-- [ ] 新建 `src/infrastructure/scheduling/ingestion-scheduler.ts`
+- [x] 新建 `src/infrastructure/scheduling/ingestion-scheduler.ts`
   按配置频率触发单体流程，避免同进程同来源重叠执行，提供停止与资源释放；不依赖 Agent 调度。
-- [ ] 新建 `scripts/ingest.ts`
+- [x] 新建 `scripts/ingest.ts`
   提供一次采集、定时运行和定向重跑入口，输出运行 ID、统计和失败摘要。
-- [ ] 修改 `src/bootstrap/business.ts`、`src/bootstrap/config.ts`、`package.json`
-  组装来源注册表、适配器、归档、运行存储和发布端口，接入运行参数及本地命令。
+- [x] 修改 `src/bootstrap/business.ts`、`package.json`
+  导出采集组装入口并接入本地命令。
+- [x] 新建 `src/bootstrap/ingestion.ts`
+  独立组装来源注册表、适配器、归档、运行存储和发布端口，加载采集专用环境参数；复用既有存储配置，不扩大公共 AppConfig。
+- [x] 新建 `scripts/ingestion-acceptance.ts`
+  在隔离目录执行真实 Release 采集、定向重放、数据库重开和原文证据回跳，输出阶段结果。
 
 ## Milestone 5：连通业务层公开能力与引用闭环
 

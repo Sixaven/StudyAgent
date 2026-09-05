@@ -30,3 +30,4 @@ export function openBusiness(options: { config?: AppConfig; clock?: Clock; ids?:
     return { ...createLearningServices(new SqliteLearningStore(database), new SqliteTopicStore(database), options), close: () => database.close() };
   } catch (error) { database.close(); throw error; }
 }
+export { createIngestion } from './ingestion.js';
