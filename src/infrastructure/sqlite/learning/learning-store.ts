@@ -49,7 +49,7 @@ export function validatePage(page: PageRequest): void {
   }
 }
 
-class SqliteLearningAccess implements LearningTransaction {
+export class SqliteLearningAccess implements LearningTransaction {
   constructor(protected readonly database: SqliteDatabase) {}
 
   protected one<T>(sql: string, ...params: SQLInputValue[]): T | null {

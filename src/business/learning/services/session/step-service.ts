@@ -2,9 +2,10 @@ import { BusinessError, utcTimestamp } from '../../../shared/contracts.js';
 import type { Evidence } from '../../../knowledge/domain/models.js';
 import type { ReferenceValidator } from '../../../knowledge/services/reference-service.js';
 import type { AssessmentLevel, Evaluation, LearningStep } from '../../domain/models.js';
+import type { LearningTransaction } from '../../ports/learning-store.js';
 import { validateAssessmentLevel, validateEvaluation } from '../../policies/evaluation.js';
 import {
-  executeOperation,
+  executeOperationInTransaction,
   now,
   requireSession,
   requireText,
@@ -39,7 +40,7 @@ export interface SubmitAnswerInput {
   evaluation: Evaluation;
 }
 
-function validateReferences(references: readonly Evidence[]): void {
+export function validateReferences(references: readonly Evidence[]): void {
   if (!Array.isArray(references)) {
     throw new BusinessError('invalid_input', 'references must be an array');
   }
@@ -97,11 +98,21 @@ export class StepService {
   constructor(
     private readonly dependencies: LearningDependencies,
     private readonly references?: ReferenceValidator,
+    private readonly writer?: Pick<StepService, 'append' | 'submit'>,
   ) {}
 
   append(input: AppendStepInput): LearningStep {
-    return executeOperation(
-      this.dependencies.store,
+    if (this.writer) {
+      return this.writer.append(input);
+    }
+    return this.dependencies.store.transaction((transaction) =>
+      this.appendInTransaction(transaction, input),
+    );
+  }
+
+  appendInTransaction(transaction: LearningTransaction, input: AppendStepInput): LearningStep {
+    return executeOperationInTransaction(
+      transaction,
       {
         userId: input.userId,
         resourceId: input.sessionId,
@@ -177,8 +188,17 @@ export class StepService {
   }
 
   submit(input: SubmitAnswerInput): LearningStep {
-    return executeOperation(
-      this.dependencies.store,
+    if (this.writer) {
+      return this.writer.submit(input);
+    }
+    return this.dependencies.store.transaction((transaction) =>
+      this.submitInTransaction(transaction, input),
+    );
+  }
+
+  submitInTransaction(transaction: LearningTransaction, input: SubmitAnswerInput): LearningStep {
+    return executeOperationInTransaction(
+      transaction,
       {
         userId: input.userId,
         resourceId: input.stepId,

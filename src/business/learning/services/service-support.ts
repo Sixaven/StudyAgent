@@ -62,7 +62,7 @@ export function updateSession(
 }
 
 /** Stable JSON input identity, independent of object property order. Stored locally, never logged. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') {
     return JSON.stringify(value);
   }
@@ -97,33 +97,48 @@ export function executeOperation<T>(
   input: unknown,
   work: (transaction: LearningTransaction) => T,
 ): T {
+  return store.transaction<T>(
+    (transaction) =>
+      executeOperationInTransaction(
+        transaction,
+        scope,
+        input,
+        work,
+      ) as T extends PromiseLike<unknown> ? never : T,
+  );
+}
+
+export function executeOperationInTransaction<T>(
+  transaction: LearningTransaction,
+  scope: OperationScope,
+  input: unknown,
+  work: (transaction: LearningTransaction) => T,
+): T {
   for (const [key, value] of Object.entries(scope)) {
     requireText(value, key);
   }
 
   const inputFingerprint = canonical(input);
 
-  return store.transaction<T>((transaction) => {
-    const saved = transaction.getOperation(scope);
+  const saved = transaction.getOperation(scope);
 
-    if (saved) {
-      if (saved.inputFingerprint !== inputFingerprint) {
-        throw new BusinessError('conflict', 'Operation ID was used with different input');
-      }
-
-      return saved.result as T extends PromiseLike<unknown> ? never : T;
+  if (saved) {
+    if (saved.inputFingerprint !== inputFingerprint) {
+      throw new BusinessError('conflict', 'Operation ID was used with different input');
     }
 
-    const result = work(transaction);
+    return saved.result as T;
+  }
 
-    transaction.saveOperation({
-      scope,
-      inputFingerprint,
-      result: JSON.parse(JSON.stringify(result)) as JsonValue,
-    });
+  const result = work(transaction);
 
-    return result as T extends PromiseLike<unknown> ? never : T;
+  transaction.saveOperation({
+    scope,
+    inputFingerprint,
+    result: JSON.parse(JSON.stringify(result)) as JsonValue,
   });
+
+  return result;
 }
 
 export function now(dependencies: LearningDependencies) {

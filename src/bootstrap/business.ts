@@ -25,6 +25,7 @@ import type { SourceConfig } from '../business/ingestion/domain/models.js';
 import type { HttpClient } from '../infrastructure/sources/http-client.js';
 import type { Sleeper } from '../business/ingestion/policies/retry-policy.js';
 import { createIngestion, loadSources } from './ingestion.js';
+import { createChat } from './chat/index.js';
 
 export { createKnowledge } from './knowledge.js';
 
@@ -78,6 +79,7 @@ export function openBusiness(
         new SqliteTopicStore(database),
         options,
       ),
+      ...createChat(database, options),
       close: () => database.close(),
     };
   } catch (error) {
@@ -112,7 +114,7 @@ export function openBusinessSystem(
 
     const store = new SqliteKnowledgeStore(database);
     const references = new ReferenceService(store);
-    const learning = createLearningServices(
+    const learningServices = createLearningServices(
       new SqliteLearningStore(database),
       new SqliteTopicStore(database),
       {
@@ -120,6 +122,7 @@ export function openBusinessSystem(
         references,
       },
     );
+    const learning = { ...learningServices, ...createChat(database, { ...options, references }) };
     const query = new QueryService(
       store,
       options.clock ?? {

@@ -1,5 +1,7 @@
 # 业务层开发任务
 
+后续 UI 聊天配套见 [业务 M6：持续聊天持久化](./chat-persistence-tasks.md) 与 [扩展方案](./chat-persistence-design.md)。新增能力独立规划，不改变本清单 M1–M5 的范围及完成记录。
+
 依据：[AI 新知识学习 Agent：架构与功能清单](https://vcn3s0sgzcjc.feishu.cn/docx/Aay7dXfS8o6P8Cx1GTPca16nnEh)，本会话读取版本 revision 202，重点为 7.1.1–7.1.4。
 
 格式遵循 [Task 编写约定](../task-format.md)。各阶段执行状态见对应 Milestone 的状态与验收记录；工作清单按实际实现情况勾选。下面的路径作为实现组织约定。

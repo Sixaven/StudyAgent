@@ -13,6 +13,7 @@
     "db:init": "npm run build && node dist/scripts/operations/db-init.js",
     "knowledge:demo": "npm run build && node dist/scripts/demo/knowledge-demo.js",
     "business:demo": "npm run build && node dist/scripts/demo/business-demo.js",
+    "chat:demo": "npm run build && node dist/scripts/demo/chat/persistence-demo.js",
     "business:acceptance": "npm run build && node dist/scripts/demo/business-demo.js --live",
     "ingest": "npm run build && node dist/scripts/operations/ingest.js",
     "ingest:acceptance": "npm run build && node dist/scripts/acceptance/ingestion-acceptance.js",
