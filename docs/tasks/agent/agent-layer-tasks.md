@@ -2,7 +2,7 @@
 
 依据：[AI 新知识学习 Agent：架构与功能清单](https://vcn3s0sgzcjc.feishu.cn/docx/Aay7dXfS8o6P8Cx1GTPca16nnEh)，本会话读取版本 revision 203，重点为 7.2.1–7.2.3，并对照 7.1 的业务边界。
 
-格式遵循 [Task 编写约定](../task-format.md)，业务依赖引用 [业务层开发任务](../business/business-layer-tasks.md)。本清单只完成任务拆分，所有实现工作项均未完成。
+格式遵循 [Task 编写约定](../task-format.md)，业务依赖引用 [业务层开发任务](../business/business-layer-tasks.md)。M1 已实现并通过验收；M2–M4 仍为规划，按实际交付勾选。
 
 ## 范围与学习方式
 
@@ -44,11 +44,11 @@ docs/
   agent-layer-usage.md                  实施后的运行方式与调用链说明
 ```
 
-这些是拟定路径，不代表代码已经创建。业务对象继续归业务模块所有：`business-port.ts` 只声明 Agent 实际使用的窄视图；直接引用或映射已有业务类型，不另建一套 LearningSession、掌握度和复习领域模型。
+下列任务按阶段创建路径；M1 路径已实现，其余仍为规划。业务对象继续归业务模块所有：`business-port.ts` 只声明 Agent 实际使用的窄视图；直接引用或映射已有业务类型，不另建一套 LearningSession、掌握度和复习领域模型。
 
 ## 目录与现有工程对齐
 
-本次只更新规划文件，未创建上述源码目录。任务 ID、里程碑、模型与业务行为约定保持不变。
+M1 已创建对应源码、脚本与检查；后续目录按任务推进。任务 ID、里程碑、模型与业务行为约定保持不变。
 
 - Agent 按 runtime、tools、learning 的实际职责分组，每组 2–3 个直接文件；共用 contracts.ts 保留在模块根目录，不机械复制业务层的 domain/policies/services 层级。
 - 现有 src/bootstrap/ 已有四个文件，Agent 新组装文件进入 src/bootstrap/agent/；复用父目录 business.ts 的 openBusinessSystem()，只向工具注入 learning 与 knowledge.query 的受控函数。数据库和完整管理入口由外层持有并关闭。
@@ -80,7 +80,7 @@ docs/
 - 写入返回后可用 context.getSession() 刷新事实，使用业务 scope / stateVersion；业务同步事务不需要新增后台写入任务查询系统。
 - 真实引用校验使用 openBusinessSystem()；Agent 额外核对引用是否属于本任务可用 Evidence。
 
-这些规则用于 AG-LEARN-01、AG-TOOL-02、AG-LEARN-02 和 AG-INT-01，具体执行条件以实现约定补充。全部实现 checklist 仍保持未完成。
+这些规则用于 AG-LEARN-01、AG-TOOL-02、AG-LEARN-02 和 AG-INT-01，具体执行条件以实现约定补充。checklist 按各阶段实际验收结果更新。
 
 ## 已落实的实现细节
 
@@ -97,6 +97,8 @@ docs/
 
 阶段成果：不连接模型或数据库，通过脚本模型提出工具调用、接收结果并输出最终回复，终端可观察执行顺序。
 
+状态：已完成，2026-09-05；见 [M1 验收记录](../../acceptance/agent-milestone-1-acceptance.md)。tsconfig.json 已覆盖新路径，经核对无需修改。
+
 ### AG-CORE-01：建立最小 Agent 契约与工程入口
 
 任务职能：让 Runtime、模型和工具围绕同一组小型数据结构协作。
@@ -108,13 +110,13 @@ docs/
 - Agent 公共类型和跨层约定；复用已有工程设置，不重建后端工程。
 
 文件与工作清单：
-- [ ] 新建 `src/agent/contracts.ts`
+- [x] 新建 `src/agent/contracts.ts`
   定义任务输入、可信作用域、RuntimeTaskState、模型最终回复/工具意图、调用标识、ToolExecutionObservation、任务结果及标准事件；任务内状态仅由 Runtime 修改，供应商 SDK 类型不进入这些结构。
-- [ ] 新建 `src/agent/learning/business-port.ts`
+- [x] 新建 `src/agent/learning/business-port.ts`
   声明最小业务快照、检索和学习写入函数签名；含事实范围/版本、完整步骤、评价、操作标识及结果。直接引用已有业务类型，不复制领域规则；仅补 Agent 自有视图。
-- [ ] 新建 `docs/tasks/agent/agent-contracts.md`
+- [x] 新建 `docs/tasks/agent/agent-contracts.md`
   用少量输入输出示例明确任务边界、工具结果状态、业务结果映射和已落实约定；列出与 BIZ-LS-01、BIZ-LS-02、BIZ-LS-04、BIZ-KN-01 的对应关系。工具 success 不等于检索 found，无证据应保留业务含义。
-- [ ] 修改 `package.json`、`tsconfig.json`
+- [x] 修改 `package.json`、`tsconfig.json`
   仅补齐运行 Agent TypeScript 代码所缺的构建/脚本配置；BIZ-CORE-01 已完成，直接复用，不改换模块模式或新增另一套配置。
 
 ### AG-TOOL-01：实现静态工具注册与单次执行
@@ -128,9 +130,9 @@ docs/
 - 工具机制，不实现业务状态规则或模型循环。
 
 文件与工作清单：
-- [ ] 新建 `src/agent/tools/tools.ts`
+- [x] 新建 `src/agent/tools/tools.ts`
   使用静态注册表定义名称、描述、参数约束、读写类型和执行函数；根据可信任务动作筛选不可变工具集。校验未知工具、越界调用和无效参数，注入可信用户/会话/操作标识，拒绝模型覆盖作用域。先使用简单校验函数，不建设通用 schema 框架。
-- [ ] 修改 `src/agent/tools/tools.ts`
+- [x] 修改 `src/agent/tools/tools.ts`
   单次调用返回 success、invalid_input、not_allowed、not_found、conflict、unavailable、timeout 或 internal_error 及脱敏观测；保留调用标识、耗时和安全数据。响应取消与超时，不自动重试、不输出任务事件、不将失败伪装成无证据。
 
 ### AG-RUN-01：实现显式执行循环与脚本演示
@@ -144,15 +146,15 @@ docs/
 - Runtime 核心、内存演示和依赖组装；先传入简单上下文构建函数。
 
 文件与工作清单：
-- [ ] 新建 `src/agent/runtime/runtime.ts`
+- [x] 新建 `src/agent/runtime/runtime.ts`
   实现“构建输入 → 调模型 → 最终回复或工具意图 → 回填结果”的显式循环。同轮多个工具按顺序逐个调度，全部已执行结果记录后再调用模型；普通工具失败作为观察回填。RuntimeTaskState 是消息与结果的唯一真源，每次调用结果只追加一次。
-- [ ] 新建 `scripts/support/agent/agent-fakes.ts`
+- [x] 新建 `scripts/support/agent/agent-fakes.ts`
   提供预设模型动作序列和小型只读演示工具，使过程可重复观察；保留模型输入供演示，不依赖网络或数据库。
-- [ ] 新建 `src/bootstrap/agent/create-agent.ts`
+- [x] 新建 `src/bootstrap/agent/create-agent.ts`
   用普通函数组装模型、工具、上下文构建器和事件接收函数，允许脚本传入替身实现。
-- [ ] 新建 `scripts/demo/agent/agent-demo.ts`
+- [x] 新建 `scripts/demo/agent/agent-demo.ts`
   运行“请求工具 → 读取工具结果 → 最终回复”，输出轮次、工具名称、执行结果及终止原因；不输出私有推理或敏感配置。
-- [ ] 修改 `package.json`
+- [x] 修改 `package.json`
   添加 Agent 内存演示命令，指向 dist/scripts/demo/agent/agent-demo.js；新增 tests/agent/ 检查时同步现有 npm test 匹配，保留其他检查入口。
 
 ## Milestone 2：让循环具备上下文管理和明确边界
@@ -359,4 +361,3 @@ docs/
 BIZ-CORE-01 已完成，AG-CORE-01 只补 Agent 所需缺项；共享业务契约变动时同时核对两份清单，避免两套结构漂移。文件工作项只在实际完成后勾选。同一任务中的新增文件可以一次实现其完整职责，无需按 checklist 条数拆提交。
 
 本清单不额外设置测试字段，但实现时仍需做与任务相称的检查：纯循环/裁剪/校验使用可控样例，真实持久化阶段检查重复操作和恢复状态。学习重点是能解释行为及边界，不是增加测试框架或抽象层数量。
-

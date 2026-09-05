@@ -1,0 +1,41 @@
+# Agent 跨模块契约（M1）
+
+2026-09-05。M1 实际实现，不代表 M2–M4 已实现。对应 AG-CORE-01、AG-TOOL-01、AG-RUN-01。
+
+## 数据与职责
+
+- TaskInput：taskId 是一次执行标识；scope 包含可信 userId、sessionId、requestId 和 action，text 是当前输入。由调用方提供，不从模型参数读取。
+- ModelAction：final 携带 text，tools 携带有序 calls；每项有 callId、name、arguments。整批先检查调用标识完整性与唯一性，再执行工具。
+- ToolResult：success 携带面向模型的 JSON data；其他状态携带安全 reason。工具定义负责只返回面向模型的数据；系统对抛出的异常统一脱敏，不回传异常 message 或堆栈。
+- ToolExecutionObservation：关联轮次、调用 ID、名称、校验状态、结果、耗时。参数摘要固定省略，输出摘要仅记录状态，不默认记录用户答案。
+- RuntimeTaskState：Runtime 独占消息追加权；对外传递脱离原对象且递归冻结的快照。ContextBuilder 只选择输入，不保存第二份历史；M1 无预算算法。
+- ContextSnapshot：system、messages、tools。注册表按可信 action 筛选不可变工具描述，Runtime 保持注册表提供的工具集合，不采用构建器替换的 tools。
+- TaskResult：reason、text 和最终只读 state。completed 在 M1 只表示模型循环输出最终回复，不表示学习已保存或结算；教学成功条件属于 M3。
+- 当前事件为 task_started、tool_finished、task_finished，由 Runtime 唯一发送。完整流式事件和保障归 M2。
+
+模型输入示例：先有 user；第一轮追加 assistant/tools（call-a、call-b），随后依次追加对应 tool 结果，第二轮模型收到完整配对记录。未知工具、参数校验失败、业务冲突也产生 tool 结果，不跳过配对。
+
+## 工具扩展方式
+
+ToolDefinition 提供 description、actions、validate、execute。输入 schema 面向模型提示，validate 在服务端执行真实校验；演示拒绝多余字段。通用机制额外拒绝模型提供 userId、sessionId、stepId、requestId、taskId、operationId、answer。
+
+execute 接收校验后冻结的 JSON 参数，以及独立的可信 scope、operationId 和 AbortSignal。单次执行不决定重试或任务结束。注册表拒绝重复名字，隔离调用方对描述的后续修改。
+
+工具抛 BusinessError 时保留错误码并使用固定安全说明；其他异常变为 internal_error。正常返回结果必须已经安全，通用框架无法猜测任意业务文本是否包含敏感信息。success 内可含业务 no_evidence；success 不代表 found。
+
+同步工具保留真实返回结果，不把已完成事务假装取消。异步调用默认 10 秒超时，传播取消信号并返回标准结果；执行器须响应信号，机制无法回滚忽略信号后产生的副作用。M1 仅注册只读演示工具。实际写操作保护由 M3/M4 对接业务实现。
+
+## 业务映射与后续边界
+
+AgentBusinessPort 引用业务公开 index.ts 的服务类型，以 Pick/ReturnType 复用真实签名；仅声明 resolve、会话操作、步骤提交、完成、上下文与知识查询，不包含管理发布、采集和关闭入口。M1 未创建真实业务适配器。
+
+- BIZ-LS-01：复用真实学习对象，不创建另一套领域模型。
+- BIZ-LS-02：评价与 assessmentLevel 继续由业务类型定义。
+- BIZ-LS-04：保留 append/submit 的 operationId 和状态约束。
+- BIZ-LS-06：LearningSnapshot 取自 ContextService.getSession，保留 scope/stateVersion。
+- BIZ-KN-01：复用 KnowledgeQueryPort 与实际 Evidence 结构。
+
+Runtime 的 requestId:demo:callId 只用于 M1 演示观测，不能用作学习写入幂等方案。M3 需按实现约定第 4 节注入业务操作标识并保留原始参数。M1 不模拟长期学习状态、不发真实模型请求、不读取数据库。
+
+M1 仅保留 8 轮基础边界、调用前取消检查和单工具超时。任务截止时间、模型请求超时、工具总数、重复调用策略和预算裁剪在 M2 实现；不要将本阶段当作完整生产运行保障。
+
