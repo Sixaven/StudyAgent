@@ -67,3 +67,7 @@ Runtime 唯一发布 task_started、model_delta、tool_started、tool_finished�
 保留 12 个任务 ID。M1–M2 用脚本模型观察循环；M3 固定内存样例验证教学动作；M4 对接已完成业务层，不再等待业务设计或重建业务类型。内存替身只覆盖演示需要，不能复制业务算法。继续采用既有 node:test，优先覆盖消息配对、限额、参数校验及真实幂等恢复，不新增评测平台。
 
 实际模型连通、流式协议兼容和预算默认值需在实现时通过演示检查；这是开发验证，不再逐项请求设计确认。若出现现有接口确实无法支持的行为，先采取本文件范围内最小修正并记录原因。
+
+## 8. 目录组织同步
+
+项目重组后，执行路径以 [任务清单的目录约定](./agent-layer-tasks.md) 为准：Agent 源码按 runtime、tools、learning 分组，依赖组装在 src/bootstrap/agent/，演示入口在 scripts/demo/agent/。通过业务模块 index.ts 引用公开契约，不依赖内部目录布局。源码格式遵循根目录 AGENTS.md 与 .prettierrc.json；同步新增脚本的编译路径、检查命令和文档导航。该调整不改变前述行为与默认参数，也不代表已实现 Agent。
