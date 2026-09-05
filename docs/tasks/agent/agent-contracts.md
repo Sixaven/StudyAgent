@@ -49,3 +49,13 @@ Model 第三个参数是可选文本增量回调；ContextSnapshot 增加来源�
 createAgent 默认构建只读预算快照；自定义构建器由调用方负责预算，注册表仍是工具集合唯一来源。取消中止于半批工具时，终态历史会保留未执行意图用于诊断，不再送模型；下一任务从业务事实开始，不重放这个半批协议。
 
 Evidence 原文既可存在已完成工具结果中，也可通过明确标记的 fragments 提供可裁剪视图。最新整批工具结果固定保留，过大的单批结果会 context_overflow，不能截断来源来硬塞。没有新增模型摘要、数据库或长期记忆。
+
+## M3 实现补充（2026-09-06）
+
+模型配置集中到 config/agent-model.json，使用 createLearningAgent 读取模型参数并组装；createAgent 保持通用循环工厂。ModelProtocolError 区分响应协议错误；学习 Runtime 通过 finalReason 检查保存事实，增加 incomplete/no_evidence 结果及 step_saved 事件。
+
+LearningAction 明确 start/continue/submit_answer/resume/interrupt 的可信输入，用户作用域与原始答案不进入模型工具参数。LearningResult 返回任务结果和最新业务快照；相同答案返回 display，不重复评价。评价已保存、后续生成失败时保留评价，通过继续动作恢复教学。
+
+save_step 使用 evidenceIds 引用本任务检索证据或当前步骤保存的证据；转换为原始 Evidence 后调用业务。任务内相同规范化写参数重放原结果；保存位置由最新 nextSequence 决定，operationId 使用 requestId 与业务位置，不用模型 callId。业务长期状态和评价类型继续复用公开出口。
+
+M3 的教学步骤要求至少一个可用证据引用；资料不足直接说明，不保存没有依据的课程。evaluation.feedback 已是持久反馈，不再重复写相同 feedback 步骤。真实业务适配与跨进程恢复留在 M4；本阶段只使用内存替身。

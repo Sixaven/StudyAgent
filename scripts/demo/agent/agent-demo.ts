@@ -1,3 +1,5 @@
+import { loadModelConfig } from '../../../src/infrastructure/models/model-config.js';
+import { createChatModel } from '../../../src/infrastructure/models/chat-model.js';
 import { randomUUID } from 'node:crypto';
 import { createAgent } from '../../../src/bootstrap/agent/create-agent.js';
 import { createToolRegistry } from '../../../src/agent/tools/tools.js';
@@ -13,13 +15,18 @@ const scenarios: readonly string[] = ['success', 'fallback', 'repeat', 'cancel',
 if (!scenario || !scenarios.includes(scenario)) {
   throw new Error('Expected --scenario success|fallback|repeat|cancel|budget');
 }
+const modelConfig = loadModelConfig();
 const budgetIndex = process.argv.indexOf('--budget');
-const budget = budgetIndex < 0 ? 16_384 : Number(process.argv[budgetIndex + 1]);
+const budget = budgetIndex < 0 ? modelConfig.contextTokens : Number(process.argv[budgetIndex + 1]);
 const controller = new AbortController();
+
 const agent = createAgent({
-  model: createScenarioModel(scenario as DemoScenario),
+  model: process.argv.includes('--real')
+    ? createChatModel(modelConfig)
+    : createScenarioModel(scenario as DemoScenario),
+  limits: { modelTimeoutMs: modelConfig.modelTimeoutMs },
   tools: createToolRegistry([createDemoTool()]),
-  context: { totalTokens: budget },
+  context: { totalTokens: budget, outputTokens: modelConfig.maxOutputTokens },
   events(event) {
     if (event.type === 'context_built') {
       console.log(

@@ -1,0 +1,10 @@
+{
+  "baseUrl": "https://api.deepseek.com",
+  "model": "deepseek-v4-flash",
+  "apiKeyEnv": "DEEPSEEK_API_KEY",
+  "thinking": "disabled",
+  "temperature": 0.2,
+  "maxOutputTokens": 4096,
+  "contextTokens": 16384,
+  "modelTimeoutMs": 60000
+}

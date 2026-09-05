@@ -8,7 +8,7 @@
 
 使用 Node 内置 fetch 与 AbortController，直接实现这个接口所需的 SSE 数据帧拼接，不引入 Agent 框架或多供应商路由。按完整 SSE 帧解析，不能把网络读取块视为完整 JSON；按工具 index 聚合参数，确认响应正常结束后再解析执行。保留模型 callId，参数未完成、响应截断或协议无效均不执行任何该轮工具。混合文本与工具意图时先处理工具，文本只是预览。无需收集或展示私有推理。
 
-配置：AGENT_MODEL 默认 deepseek-v4-flash，DEEPSEEK_API_KEY 必须由运行环境提供；官方 endpoint 固定在适配器配置，不自动尝试其他服务。temperature 初值 0.2，max_tokens 4096。没有凭据时真实模型入口明确报配置缺失，脚本模型仍可运行。本次不调用付费模型、不读取密钥；凭据属于启动配置，不再是架构待定问题。模型请求错误结束本次任务，不自动重试；用户可从保存状态重试。
+配置（2026-09-06 按用户要求调整）：统一使用 config/agent-model.json，包含 model、baseUrl、apiKeyEnv、thinking、temperature、maxOutputTokens、contextTokens、modelTimeoutMs；密钥仍由对应环境变量提供。默认 deepseek-v4-flash、官方地址、非思考模式。兼容 Chat Completions 协议的模型通过修改该文件切换；其他协议不承诺兼容。不再使用 AGENT_MODEL 环境变量覆盖模型选择。temperature 初值 0.2，maxOutputTokens 4096。没有凭据时真实模型入口明确报配置缺失，脚本模型仍可运行。本次不调用付费模型、不读取密钥；凭据属于启动配置，不再是架构待定问题。模型请求错误结束本次任务，不自动重试；用户可从保存状态重试。
 
 ## 2. 用户动作和教学推进
 

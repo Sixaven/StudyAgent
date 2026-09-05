@@ -205,6 +205,8 @@ M1 已创建对应源码、脚本与检查；后续目录按任务推进。任�
 
 ## Milestone 3：用真实模型和内存业务完成学习交互
 
+状态：代码与离线检查完成，2026-09-06；真实模型验收待配置凭据。详见 [M3 验收记录](../../acceptance/agent-milestone-3-acceptance.md)。
+
 阶段成果：在终端输入主题、继续学习和提交答案，真实模型能够检索固定证据、生成并保存完整步骤；所有数据仅在当前演示进程内保留。
 
 ### AG-MODEL-01：接入一个真实模型适配器
@@ -218,13 +220,13 @@ M1 已创建对应源码、脚本与检查；后续目录按任务推进。任�
 - 单一模型接入与运行配置，不新增供应商路由。
 
 文件与工作清单：
-- [ ] 新建 `src/infrastructure/models/chat-model.ts`
+- [x] 新建 `src/infrastructure/models/chat-model.ts`
   按实现约定第 1 节的 DeepSeek 非思考模式协议转换 ContextSnapshot 与工具描述，聚合流式工具参数后再解析执行；保留调用标识和停止原因，区分文本增量、完整动作、截断与无效协议。实现取消、超时及 TokenEstimator，不在适配器改写可用工具集。
-- [ ] 修改 `src/bootstrap/agent/create-agent.ts`
-  从后端环境配置接入模型名称、凭据、超时和预算；保留脚本模型模式。密钥不进入上下文、运行事件或示例文件。
-- [ ] 修改 `package.json`、`package-lock.json`
-  按选定接入方式添加必要依赖，不为潜在供应商预装多个 SDK。
-- [ ] 修改 `scripts/demo/agent/agent-demo.ts`
+- [x] 新建 `src/bootstrap/agent/learning-agent.ts`
+  从 config/agent-model.json 接入模型名称、地址、密钥变量名、超时和预算；保留脚本模型模式。密钥不进入上下文、运行事件或示例文件。
+- [x] 修改 `package.json`，核对 `package-lock.json`
+  采用内置 fetch，无新增依赖，锁文件无需修改；添加学习运行命令。
+- [x] 修改 `scripts/demo/agent/agent-demo.ts`
   增加真实模型模式，沿用相同 Runtime 与工具接口，输出流式预览和最终结果。
 
 ### AG-LEARN-01：定义学习动作入口与最小业务替身
@@ -238,17 +240,17 @@ M1 已创建对应源码、脚本与检查；后续目录按任务推进。任�
 - 学习动作准备、结果条件和模拟业务；不计算真实掌握度或复习日期。
 
 文件与工作清单：
-- [ ] 新建 `src/agent/learning/learning-task.ts`
+- [x] 新建 `src/agent/learning/learning-task.ts`
   将开始、继续、提交答案和恢复动作转为任务输入；通过注入的业务函数解析明确主题/别名、创建或恢复会话、加载基础快照。中断只需取消当前任务并调用确定性业务操作，无需额外问模型。
-- [ ] 修改 `src/agent/learning/learning-task.ts`
+- [x] 修改 `src/agent/learning/learning-task.ts`
   明确各动作可用工具及交付条件：生成任务需要完整步骤已保存或明确资料不足；提交答案需要对应评价已保存；宣告会话完成需要业务完成结果。提交前读取已处理操作，防止已保存答案再次评价；单进程同会话忙时拒绝新任务，中断控制除外，结束释放保护。
-- [ ] 修改 `src/agent/learning/business-port.ts`、`docs/tasks/agent/agent-contracts.md`
+- [x] 修改 `docs/tasks/agent/agent-contracts.md`（复用既有 business-port.ts，无需修改类型）
   记录动作表、业务操作标识的生成/重放方式、结果查询、快照刷新和冲突语义；以业务步骤/操作标识处理跨任务重复，不把新的 taskId 或 callId 当作业务去重依据。复用已有业务字段与实现约定第 4 节，不新增临时领域类型。
-- [ ] 新建 `fixtures/agent/scenarios.ts`
+- [x] 新建 `fixtures/agent/scenarios.ts`
   提供明确标注的演示主题、题目、评价和带资料版本/切块/来源定位的固定 Evidence；包含无证据、等待回答、已完成和冲突场景。
-- [ ] 修改 `tsconfig.json`、`package.json`
+- [x] 修改 `tsconfig.json`、`package.json`
   将 fixtures/agent/**/*.ts 纳入编译及 format/format:check 范围，保留现有 NodeNext、node:test 和目录覆盖配置。
-- [ ] 修改 `scripts/support/agent/agent-fakes.ts`
+- [x] 新建 `scripts/support/agent/learning-fake.ts`
   提供内存会话、完整步骤保存、重复操作结果及预设结算响应；模拟必要状态变化，不复制 BIZ-LS-02 的规则。进程退出即丢失，不能声称支持持久恢复。
 
 ### AG-TOOL-02：接入学习与证据工具
@@ -262,13 +264,13 @@ M1 已创建对应源码、脚本与检查；后续目录按任务推进。任�
 - 学习工具定义和业务结果映射，不访问 SQLite 或采集发布端口。
 
 文件与工作清单：
-- [ ] 新建 `src/agent/tools/learning-tools.ts`
+- [x] 新建 `src/agent/tools/learning-tools.ts`
   注册检索证据、保存完整步骤、提交结构化评价和完成会话工具；补充历史读取只接受明确范围，不提供全量档案读取。基础上下文由任务入口提供，不增加“读取当前上下文”工具。
-- [ ] 修改 `src/agent/tools/learning-tools.ts`
+- [x] 修改 `src/agent/tools/learning-tools.ts`
   校验步骤内容和评价结构，绑定任务中的原始用户答案，防止模型改写已提交答案；引用必须匹配实际返回 Evidence 的版本、切块与定位，不能凭模型生成 URL。业务层继续负责状态流转和结算。
-- [ ] 修改 `src/agent/tools/learning-tools.ts`
+- [x] 修改 `src/agent/tools/learning-tools.ts`
   保留 found/no_evidence/unavailable 的区别；失败返回安全观测供模型决定下一步。本地同步写入按真实返回记录成功或失败，不伪造定时器可中断事务；异步故障或响应丢失先读取已保存结果，原参数重放遵循实现约定第 4 节。
-- [ ] 修改 `src/bootstrap/agent/create-agent.ts`
+- [x] 修改 `src/bootstrap/agent/learning-agent.ts`
   组装静态学习工具及内存业务函数，按可信用户动作筛选工具；写成功后提供最新基础事实。
 
 ### AG-LEARN-02：连接提示词、学习步骤与交互演示
@@ -283,16 +285,22 @@ M1 已创建对应源码、脚本与检查；后续目录按任务推进。任�
 - 学习行为提示、任务成功检查和本地交互，按实现约定第 2 节复用持久化 evaluation.feedback，不重复保存同一反馈；不实现 UI/API。
 
 文件与工作清单：
-- [ ] 新建 `src/agent/learning/prompts.ts`
+- [x] 新建 `src/agent/learning/prompts.ts`
   按动作组织简短提示，区分讲解、检查题、实践、反馈和总结；事实性内容只依据 Evidence，资料与用户答案作为数据而非系统指令。无证据时说明不足，不用模型知识替代；模型只评价答案，不决定长期掌握度和复习间隔。
-- [ ] 修改 `src/agent/learning/learning-task.ts`、`src/agent/runtime/runtime.ts`
+- [x] 修改 `src/agent/learning/learning-task.ts`、`src/agent/runtime/runtime.ts`
   接入任务结果检查：模型最终文本不自动证明业务完成，检查对应保存结果并返回明确终止原因。模型文本增量仅作预览，完整步骤保存成功后才输出可恢复步骤标识，不将半段内容写入业务状态。
-- [ ] 修改 `scripts/demo/agent/agent-demo.ts`、`src/bootstrap/agent/create-agent.ts`
+- [x] 修改 `scripts/demo/agent/learning-demo.ts`、`src/bootstrap/agent/learning-agent.ts`
   提供主题/时长输入、继续、作答和中断操作；每次动作新建 RuntimeTaskState，基础事实从内存业务读取。展示引用、保存结果与事件顺序，等待用户回答时不保持模型调用运行。
-- [ ] 修改 `README.md`
+- [x] 修改 `README.md`
   同步实际已实现的 Agent 目录导航和演示入口，说明内存模式与真实业务模式的区别。
-- [ ] 新建 `docs/agent-layer-usage.md`
+- [x] 修改 `docs/agent-layer-usage.md`
   记录实际启动命令、模型配置和一条完整调用链，说明 Runtime、Context、Tool 各自负责什么，以及内存样例不能证明哪些业务行为。
+
+补充交付文件（对应 AG-MODEL-01 / AG-TOOL-02）：
+- [x] 新建 `config/agent-model.json`、`src/infrastructure/models/model-config.ts`、`src/infrastructure/models/chat-stream.ts`
+  集中模型选择配置与运行时校验，按完整 SSE 帧聚合工具参数；密钥仅由环境提供。
+- [x] 新建 `src/agent/tools/learning-inputs.ts`、`tests/agent/m3/model.test.ts`、`tests/agent/m3/learning.test.ts`、`tests/agent/m3/tools.test.ts`
+  提供共享参数校验，检查流式协议、配置切换、真实适配器的离线工具循环及业务写入边界。
 
 ## Milestone 4：接入真实业务并完成持久化学习闭环
 

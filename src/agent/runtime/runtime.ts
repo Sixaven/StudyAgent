@@ -1,5 +1,6 @@
 import {
   freezeData,
+  ModelProtocolError,
   type ContextBuilder,
   type BusinessFacts,
   type ToolExecutionObservation,
@@ -18,6 +19,7 @@ import { ContextOverflow } from './context.js';
 import { resolveLimits, repetitionKey, waitForModel, type RuntimeLimits } from './limits.js';
 
 export interface RuntimeDependencies {
+  readonly finalReason?: (state: RuntimeTaskState) => TerminationReason;
   readonly model: Model;
   readonly tools: ToolRegistry;
   readonly buildContext: ContextBuilder;
@@ -71,6 +73,7 @@ export async function runTask(
   const trustedInput = freezeData(structuredClone(input));
   const messages: TaskMessage[] = [{ role: 'user', text: input.text }];
   const seenCalls = new Set<string>();
+  const savedStepIds = new Set<string>();
   const repetitions = new Map<string, number>();
   const descriptions = dependencies.tools.descriptions(trustedInput.scope);
   const deadline = performance.now() + limits.taskTimeoutMs;
@@ -152,7 +155,7 @@ export async function runTask(
           }),
           modelSignal,
         );
-      } catch {
+      } catch (error) {
         const reason = stopReason();
         if (reason) {
           return finish(reason);
@@ -160,7 +163,7 @@ export async function runTask(
         if (modelController.signal.aborted || performance.now() >= modelDeadline) {
           return finish('model_timeout');
         }
-        return finish('model_error');
+        return finish(error instanceof ModelProtocolError ? 'model_protocol_error' : 'model_error');
       } finally {
         acceptingDeltas = false;
         clearTimeout(modelTimer);
@@ -178,7 +181,7 @@ export async function runTask(
       action = freezeData(structuredClone(action));
       messages.push({ role: 'assistant', action });
       if (action.kind === 'final') {
-        return finish('completed', action.text);
+        return finish(dependencies.finalReason?.(state()) ?? 'completed', action.text);
       }
 
       for (const call of action.calls) {
@@ -214,6 +217,20 @@ export async function runTask(
         });
         messages.push({ role: 'tool', observation });
         emit({ type: 'tool_finished', taskId: trustedInput.taskId, observation });
+        if (call.name === 'save_step' && observation.result.status === 'success') {
+          const data = observation.result.data;
+          if (
+            data &&
+            typeof data === 'object' &&
+            !Array.isArray(data) &&
+            'id' in data &&
+            typeof data.id === 'string' &&
+            !savedStepIds.has(data.id)
+          ) {
+            savedStepIds.add(data.id);
+            emit({ type: 'step_saved', taskId: trustedInput.taskId, stepId: data.id });
+          }
+        }
         if (
           observation.result.status === 'success' &&
           descriptions.find((tool) => tool.name === call.name)?.kind === 'write' &&

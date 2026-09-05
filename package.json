@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test dist/tests/foundation/*.test.js dist/tests/business/*.test.js dist/tests/integration/*.test.js dist/tests/agent/*.test.js",
+    "test": "npm run build && node --test dist/tests/foundation/*.test.js dist/tests/business/*.test.js dist/tests/integration/*.test.js dist/tests/agent/*.test.js dist/tests/agent/m3/*.test.js",
     "db:init": "npm run build && node dist/scripts/operations/db-init.js",
     "knowledge:demo": "npm run build && node dist/scripts/demo/knowledge-demo.js",
     "business:demo": "npm run build && node dist/scripts/demo/business-demo.js",
@@ -17,9 +17,10 @@
     "ingest": "npm run build && node dist/scripts/operations/ingest.js",
     "ingest:acceptance": "npm run build && node dist/scripts/acceptance/ingestion-acceptance.js",
     "learning:demo": "npm run build && node dist/scripts/demo/learning-demo.js",
-    "format": "prettier --write \"src/**/*.ts\" \"scripts/**/*.ts\" \"tests/**/*.ts\"",
-    "format:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.ts\" \"tests/**/*.ts\"",
-    "agent:demo": "npm run build && node dist/scripts/demo/agent/agent-demo.js"
+    "format": "prettier --write \"src/**/*.ts\" \"scripts/**/*.ts\" \"tests/**/*.ts\" \"fixtures/agent/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.ts\" \"tests/**/*.ts\" \"fixtures/agent/**/*.ts\"",
+    "agent:demo": "npm run build && node dist/scripts/demo/agent/agent-demo.js",
+    "agent:learning": "npm run build && node dist/scripts/demo/agent/learning-demo.js"
   },
   "keywords": [],
   "author": "",

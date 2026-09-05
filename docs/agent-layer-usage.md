@@ -1,6 +1,70 @@
-# Agent 学习入口（M1–M2）
+# Agent 学习入口（M1–M3）
 
-当前可运行的是脚本模型与受控演示工具，尚未接入真实模型或学习写入。先运行 `npm run build`，再选择场景：
+M3 已实现单模型流式适配、受控学习工具和终端学习交互。学习模式使用内存业务替身：关闭进程后数据丢失，掌握度/复习结算为预设结果；真实 SQLite 业务接入属于 M4。真实模型入口已具备，当前环境尚无模型凭据，未完成外部 API 验收。
+
+## 运行方式
+
+在项目根目录执行：
+
+```sh
+npm run build
+node dist/scripts/demo/agent/learning-demo.js --auto
+node dist/scripts/demo/agent/learning-demo.js
+node dist/scripts/demo/agent/learning-demo.js --real
+```
+
+第一条演示命令用脚本模型完成“题目 → 作答 → 反馈 → 总结 → 完成”；第二条进入脚本模型交互；第三条使用配置文件指定的真实模型。也可用 npm run agent:learning 启动默认交互。直接执行编译后的 node 命令可避免 shell/npm 参数转发差异。
+
+交互命令：
+
+```text
+start Agent 20
+answer 原始答案（第一个分隔空格之后保持原样）
+continue
+resume
+interrupt
+quit
+```
+
+等待回答时 continue 展示原题。resume 展示已保存状态，不调用模型；interrupt 可以打断正在生成的任务，保留此前完整步骤。同一会话忙时拒绝新生成请求。输出中的“已保存步骤”与模型流式预览不同；生成中断不会保存半个步骤。已保存评价会单独展示，提交同一原始答案不重评，不同答案冲突。
+
+本地资料明确标为演示内容，来源使用 example.com，不声称来自真实 RAG。真实模型模式仍只使用这些固定资料，并非接入在线知识库。新进程需要重新开始，不能通过内存模式验证持久化恢复。
+
+## 模型配置
+
+唯一配置文件是 [config/agent-model.json](../config/agent-model.json)，启动时加载。修改后重启脚本生效：
+
+| 字段 | 用途 |
+|---|---|
+| baseUrl | Chat Completions 服务根地址，代码追加 /chat/completions |
+| model | 模型名称 |
+| apiKeyEnv | 保存 API 密钥的环境变量名称，不是密钥本身 |
+| thinking | DeepSeek 使用 disabled；不接受该扩展字段的兼容服务设为 null（省略） |
+| temperature | 生成采样参数 |
+| maxOutputTokens | 单次输出上限，同时用于上下文输出预留 |
+| contextTokens | 本应用使用的上下文总预算，不是模型官方最大窗口 |
+| modelTimeoutMs | 单次模型请求及 Runtime 模型等待超时 |
+
+默认 DeepSeek 非思考模式。先在运行进程环境中设置 DEEPSEEK_API_KEY；脚本不会自动读取 .env，也不会在终端打印密钥。缺少密钥时明确报告缺少哪个变量。可用 --config config/agent-model.json 指定其他配置文件。
+
+切换支持同一 Chat Completions / SSE / Function Calling 协议的模型，只修改这个 JSON 的模型名、地址、密钥变量和必要参数；新供应商的对应环境变量仍需设置。不同协议或必须回填推理内容的模型不能靠改名称兼容，本版本不实现这类适配。配置不允许明文 apiKey 或未知字段。无效地址、预算或超时在启动时拒绝。
+
+协议按 [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) 实现。适配器保留工具调用标识并聚合完整参数；响应截断、JSON 无效、缺少完整结束标记时不执行本轮工具。HTTP 错误仅保留状态码，不把供应商原始错误正文暴露给模型。
+
+## 调用链与边界
+
+1. learning-task.ts 解析用户动作，查询重复答案，读取可信会话，限制同会话并发。
+2. learning-tools.ts 提供五个静态工具；代码注入用户、会话、原始答案和业务操作标识。
+3. Runtime → Context → 模型适配器 → 工具 → 刷新事实 → 下一轮。
+4. 工具把 evidenceId 映射为完整原始 Evidence，模型不能传自造 URL 或片段。
+5. Runtime 发布 step_saved；最终文本只有满足当前动作的保存条件才返回 completed。completed 表示本次任务交付，整个学习会话是否结束仍看 snapshot.session.status。
+6. 评价已经保存但后续生成失败时保留评价；再次提交不重评，用户用 continue 推进。
+
+Evidence、学习步骤和评价复用业务公开类型；AgentBusinessPort 不含管理发布入口或数据库关闭能力。内存替身只模拟可观察状态，不复制掌握度算法。业务幂等依靠 requestId/操作位置/完整原参数，模型 callId 仅做协议关联。任务内相同写请求返回缓存的原业务结果。
+
+上下文包含 system/messages/tools、可信 facts、引用 fragments 和预算报告；必需信息装不下时返回 context_overflow。模型错误为 model_error，协议问题为 model_protocol_error；纯资料不足为 no_evidence，未达到交付条件为 incomplete。任务超时、调用上限和取消仍沿用 M2。任何失败都不会宣称已有写入被撤销。
+
+## M1–M2 原理演示
 
 ```sh
 node dist/scripts/demo/agent/agent-demo.js --scenario success
@@ -8,31 +72,13 @@ node dist/scripts/demo/agent/agent-demo.js --scenario fallback
 node dist/scripts/demo/agent/agent-demo.js --scenario repeat
 node dist/scripts/demo/agent/agent-demo.js --scenario cancel
 node dist/scripts/demo/agent/agent-demo.js --scenario budget
+node dist/scripts/demo/agent/agent-demo.js --real
 ```
 
-`npm run agent:demo` 运行默认成功场景。直接执行编译后的命令可避免不同 shell/npm 对带连字符参数的转发差异。可追加 `--budget 8192` 设置总预算，需大于输出预留 4096 加协议余量 1024；无法容纳必要信息时返回 context_overflow 并退出为失败。
+原理演示只使用 lookup_concept；学习演示使用真实教学工具边界。原理演示 --real 使用同一配置文件。预期取消/到限场景退出码为 0，实际原因仍打印为 cancelled/repeated_call。
 
-- success：工具成功后，下一轮模型根据实际工具结果生成回复。
-- fallback：第一轮参数不合法，下一轮收到 invalid_input 后改用合法参数，第三轮回复。
-- repeat：相同调用执行两次，第三次执行前终止 repeated_call；变化的 callId 不会绕过限制。
-- cancel：收到第一段模型预览后主动取消，不执行本轮工具。
-- budget：移除超出预算的旧历史，打印保留/移除片段标识，继续正常执行。
+## 验证与阅读入口
 
-预期的取消和到限场景退出码为 0，因为演示确认了对应行为；实际终止原因仍明确打印，不冒充 completed。
+npm test 覆盖原有业务检查及 M3 流式分片、配置切换、工具校验、重复答案、中断、保存事件和教学闭环。测试中的 HTTP/SSE 为可控响应，不等同于真实模型验收。
 
-## 阅读代码
-
-1. `src/agent/runtime/runtime.ts`：任务独占消息追加，发布有序事件，控制每轮模型与同轮串行工具。
-2. `src/agent/runtime/limits.ts`：180 秒任务、60 秒模型、10 秒异步工具、8 轮模型、16 次工具、相同状态下两次重复调用的默认边界。
-3. `src/agent/runtime/context.ts`：只读选择、预算估算与成组裁剪，不修改原始 Runtime 历史。
-4. `scripts/support/agent/agent-fakes.ts`：可控脚本响应，便于观察失败如何改变下一轮决策。
-
-`createAgent()` 默认注入预算上下文，也可传入 ContextOptions 的 estimate 函数和预算，以及 RuntimeLimits 的局部配置。显式 buildContext 用于可控检查；调用方负责自定义构建器的预算策略，Runtime 仍强制使用注册表的工具集合。
-
-ContextSnapshot 提供 system/messages/tools、可选可信 facts、来源标记 fragments 和预算报告。Evidence/历史片段可标为 required；必要题目与答案放在可信基础事实中。最新完整工具往返不可裁掉，普通片段移除时保留项原文不变。工具批次与对应结果不可拆开；固定内容仍超限则明确失败。TokenEstimator 是保守估算，不是账单数值。
-
-工具结果保持在 RuntimeTaskState 中作为历史观察。写工具成功后可注入同步 refreshFacts 回调读取可信业务快照；Runtime 验证用户/会话/主题范围及单调版本再替换 facts。当前演示没有真实写工具，刷新通过单元检查覆盖，业务适配仍属 M3/M4。
-
-模型可通过第三个回调发送文本增量；任务取消、模型超时或响应结束后的迟到增量被忽略。同步工具已经提交的结果仍保留，不声称超时回滚了数据库。异步执行器应响应 AbortSignal；运行器不能撤销忽略信号的外部副作用。
-
-事件包括 task_started、context_built（仅预算摘要）、model_delta、tool_started、tool_finished 和唯一 task_finished。阶段结果由 run() 返回。step_saved 与学习业务完成条件在 M3 接入；当前 completed 仅代表模型循环正常结束，不代表学习结算。
+源码按 runtime、tools、learning、infrastructure/models 和 bootstrap/agent 分组。演示脚本在 scripts/demo/agent，替身在 scripts/support/agent，固定输入在 fixtures/agent。详情见 [M3 验收记录](acceptance/agent-milestone-3-acceptance.md)。

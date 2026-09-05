@@ -1,5 +1,7 @@
 import type { JsonValue } from '../business/shared/contracts.js';
 
+export class ModelProtocolError extends Error {}
+
 export type TaskAction = 'start' | 'continue' | 'submit_answer' | 'resume' | 'interrupt';
 export interface TaskScope {
   readonly userId: string;
@@ -65,7 +67,9 @@ export type TerminationReason =
   | 'model_timeout'
   | 'tool_limit'
   | 'repeated_call'
-  | 'context_overflow';
+  | 'context_overflow'
+  | 'incomplete'
+  | 'no_evidence';
 export interface RuntimeTaskState {
   readonly facts?: BusinessFacts;
   readonly input: TaskInput;
@@ -106,6 +110,7 @@ export interface ContextBudgetReport {
   readonly retained: readonly string[];
 }
 export type AgentEvent =
+  | { readonly type: 'step_saved'; readonly taskId: string; readonly stepId: string }
   | {
       readonly type: 'model_delta';
       readonly taskId: string;
