@@ -36,7 +36,7 @@ StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。�
 - `config/sources.json` 保存来源白名单；`fixtures/knowledge/` 保存固定资料和查询样例。
 - `scripts/demo/` 是学习、知识与整体业务演示；`scripts/operations/` 是数据库初始化和采集命令；`scripts/acceptance/` 是真实采集验收入口。
 - `tests/foundation/` 检查基础设施和类型契约，`tests/business/` 检查各模块，`tests/integration/` 检查跨模块闭环，`tests/support/` 保存检查辅助代码。
-- `docs/tasks/business/` 保存业务任务与决策，`docs/tasks/agent/` 保存 Agent 规划，`docs/acceptance/` 保存阶段验收记录，`docs/reference/` 保存原始设计参考。
+- `docs/tasks/business/` 保存业务任务与决策，`docs/tasks/agent/` 保存 Agent 规划，`docs/acceptance/` 保存阶段验收记录。
 - `var/` 是运行数据目录，`dist/` 是编译产物，`node_modules/` 是依赖目录；均不属于手工维护的源码。
 - 目录导航见 `README.md`，运行方式见 `docs/business-layer-usage.md`。执行任务前读取对应任务和决策文件，以 Milestone 为阶段验收目标、Task 为具体执行单元。
 

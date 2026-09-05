@@ -70,9 +70,6 @@ docs/
     agent/                      Agent 规划及实现决策
     task-format.md              共用任务格式
   acceptance/                   五个业务 Milestone 的验收记录
-  reference/
-    design/                     原始设计文档读取快照
-    patches/                    飞书文档编辑用 XML 记录
 config/                         来源白名单配置
 fixtures/                       固定资料与查询样例
 var/                            本地运行数据，不入版本控制
