@@ -1,10 +1,10 @@
-import { BusinessError } from '../../business/shared/contracts.js';
 import type { Evidence } from '../../business/knowledge/index.js';
 import type { AppendStepInput, Evaluation } from '../../business/learning/index.js';
 import type { AgentBusinessPort, LearningSnapshot } from '../learning/business-port.js';
 import type { JsonValue } from '../../business/shared/contracts.js';
 import type { TaskScope, ToolResult } from '../contracts.js';
-import { createToolRegistry, type ToolDefinition } from './tools.js';
+import { createToolRegistry, ToolInputError, type ToolDefinition } from './tools.js';
+import { ToolError } from './tool-errors.js';
 import {
   canonicalInput,
   integerInput,
@@ -59,7 +59,7 @@ export function createLearningTools(
         parameters: objectSchema(
           {
             query: { type: 'string', maxLength: 500 },
-            count: { type: 'integer', minimum: 1, maximum: 5 },
+            count: { type: 'integer', minimum: 1, maximum: 5, description: '可省略，默认 3。' },
           },
           ['query'],
         ),
@@ -67,7 +67,10 @@ export function createLearningTools(
       actions: active,
       validate(value) {
         const input = objectInput(value, ['query', 'count']);
-        return { query: textInput(input.query, 500), count: integerInput(input.count ?? 3, 1, 5) };
+        return {
+          query: textInput(input.query, 500, 'query'),
+          count: integerInput(input.count === undefined ? 3 : input.count, 1, 5, 'count'),
+        };
       },
       execute(value) {
         const input = value as { query: string; count: number };
@@ -77,7 +80,11 @@ export function createLearningTools(
           intent: scope.action === 'submit_answer' ? 'practice_feedback' : 'learning',
         });
         if (result.status === 'unavailable') {
-          return { status: 'unavailable', reason: result.reason };
+          return {
+            status: 'unavailable',
+            reason: result.reason,
+            hint: '资料检索服务暂不可用；说明暂时无法检索，不要当作无匹配或编造资料。',
+          };
         }
         noEvidence = result.status === 'no_evidence';
         addEvidence(result.evidence);
@@ -98,7 +105,7 @@ export function createLearningTools(
         parameters: objectSchema(
           {
             kind: { type: 'string', enum: ['sessions', 'mastery', 'reviews'] },
-            limit: { type: 'integer', minimum: 1, maximum: 10 },
+            limit: { type: 'integer', minimum: 1, maximum: 10, description: '可省略，默认 5。' },
           },
           ['kind'],
         ),
@@ -106,10 +113,20 @@ export function createLearningTools(
       actions: active,
       validate(value) {
         const input = objectInput(value, ['kind', 'limit']);
-        if (!['sessions', 'mastery', 'reviews'].includes(String(input.kind))) {
-          throw new Error('Unknown history kind');
+        if (
+          typeof input.kind !== 'string' ||
+          !['sessions', 'mastery', 'reviews'].includes(input.kind)
+        ) {
+          throw new ToolInputError(
+            'kind 不是有效的历史类型。',
+            'kind',
+            '选择 sessions、mastery 或 reviews。',
+          );
         }
-        return { kind: input.kind as string, limit: integerInput(input.limit ?? 5, 1, 10) };
+        return {
+          kind: input.kind,
+          limit: integerInput(input.limit === undefined ? 5 : input.limit, 1, 10, 'limit'),
+        };
       },
       execute(value) {
         const input = value as { kind: 'sessions' | 'mastery' | 'reviews'; limit: number };
@@ -123,7 +140,8 @@ export function createLearningTools(
       description: {
         name: 'save_step',
         kind: 'write',
-        description: '保存完整教学步骤；题目保存后等待回答。',
+        description:
+          '保存完整教学步骤。explanation 为讲解，question/practice 为待回答活动；题目保存后等待回答。作答动作应先保存评价；引用使用已有 evidenceId。',
         parameters: objectSchema(
           {
             kind: {
@@ -131,8 +149,14 @@ export function createLearningTools(
               enum: ['explanation', 'question', 'practice', 'feedback', 'summary'],
             },
             content: { type: 'string', maxLength: 12000 },
-            assessmentLevel: { type: 'integer', minimum: 1, maximum: 4 },
-            evidenceIds: { type: 'array', items: { type: 'string' }, maxItems: 5 },
+            assessmentLevel: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 4,
+              description:
+                '仅 kind=question/practice 时必须提供；explanation/feedback/summary 必须省略此字段。',
+            },
+            evidenceIds: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 5 },
           },
           ['kind', 'content', 'evidenceIds'],
         ),
@@ -141,24 +165,42 @@ export function createLearningTools(
       validate(value) {
         const input = objectInput(value, ['kind', 'content', 'assessmentLevel', 'evidenceIds']);
         if (
-          !['explanation', 'question', 'practice', 'feedback', 'summary'].includes(
-            String(input.kind),
-          ) ||
+          typeof input.kind !== 'string' ||
+          !['explanation', 'question', 'practice', 'feedback', 'summary'].includes(input.kind)
+        ) {
+          throw new ToolInputError(
+            'kind 不是有效的学习步骤类型。',
+            'kind',
+            '选择 explanation、question、practice、feedback 或 summary；需用户回答的内容使用 question/practice。',
+          );
+        }
+        if (
           !Array.isArray(input.evidenceIds) ||
+          input.evidenceIds.length < 1 ||
           input.evidenceIds.length > 5
         ) {
-          throw new Error('Invalid learning step');
+          throw new ToolInputError(
+            'evidenceIds 必须包含 1–5 个证据标识。',
+            'evidenceIds',
+            '从已检索证据或当前题目的引用中选择 evidenceId；没有证据时先检索。',
+          );
         }
-        const references = input.evidenceIds.map((id) => textInput(id, 500));
+        const references = input.evidenceIds.map((id, index) =>
+          textInput(id, 500, 'evidenceIds[' + index + ']'),
+        );
         const result: Record<string, JsonValue> = {
           kind: input.kind as string,
           content: textInput(input.content),
           evidenceIds: references,
         };
         if (input.kind === 'question' || input.kind === 'practice') {
-          result.assessmentLevel = integerInput(input.assessmentLevel, 1, 4);
+          result.assessmentLevel = integerInput(input.assessmentLevel, 1, 4, 'assessmentLevel');
         } else if (input.assessmentLevel !== undefined) {
-          throw new Error('Only assessed steps have a level');
+          throw new ToolInputError(
+            'assessmentLevel 只适用于 question/practice。',
+            'assessmentLevel',
+            '讲解、反馈和总结省略 assessmentLevel；如果内容要求用户回答，改用 question/practice 并提供 1–4 的考查等级。',
+          );
         }
         return result;
       },
@@ -170,7 +212,11 @@ export function createLearningTools(
             submission &&
             !business.context.getSubmission(scope.userId, scope.sessionId, submission.stepId)
           ) {
-            throw new BusinessError('conflict', 'Save the evaluation first');
+            throw new ToolError(
+              'conflict',
+              '当前答案的评价尚未保存。',
+              '先提交当前答案的评价，再保存后续教学内容。',
+            );
           }
           const input = value as {
             kind: AppendStepInput['kind'];
@@ -179,15 +225,34 @@ export function createLearningTools(
             evidenceIds: string[];
           };
           if (current.session.status !== 'in_progress') {
-            throw new BusinessError('conflict', 'Session cannot accept a new step');
+            if (current.session.status === 'awaiting_answer') {
+              throw new ToolError(
+                'conflict',
+                '当前步骤正在等待用户回答。',
+                '展示已有问题并结束本次任务，不要追加新步骤。',
+              );
+            }
+            throw new ToolError(
+              'conflict',
+              '当前会话不是进行中状态，不能追加步骤。',
+              '已完成会话仅可回顾；中断或失败会话由用户恢复后继续。',
+            );
           }
           if (input.evidenceIds.length === 0) {
-            throw new BusinessError('invalid_input', 'Teaching steps require evidence');
+            throw new ToolInputError(
+              '教学内容缺少证据引用。',
+              'evidenceIds',
+              '先检索资料，再选择已有证据标识。',
+            );
           }
           const references = input.evidenceIds.map((id) => {
             const found = evidence.get(id);
             if (!found) {
-              throw new BusinessError('invalid_input', 'Unknown evidence');
+              throw new ToolInputError(
+                '引用不属于当前可用证据。',
+                'evidenceIds',
+                '使用检索结果或当前题目提供的 evidenceId，不要生成新的标识或 URL。',
+              );
             }
             return structuredClone(found);
           });
@@ -215,7 +280,8 @@ export function createLearningTools(
       description: {
         name: 'submit_evaluation',
         kind: 'write',
-        description: '评价原题的原始答案，不决定长期掌握度。',
+        description:
+          '评价当前题目的原始答案，只提交 result 和 feedback。应用绑定原题及原始答案；重复调用返回首次评价，不覆盖。反馈随评价保存，无需重复保存同内容反馈步骤；不决定长期掌握度。',
         parameters: objectSchema(
           {
             result: { type: 'string', enum: ['correct', 'partial', 'incorrect'] },
@@ -227,14 +293,41 @@ export function createLearningTools(
       actions: ['submit_answer'],
       validate(value) {
         const input = objectInput(value, ['result', 'feedback']);
-        if (!['correct', 'partial', 'incorrect'].includes(String(input.result))) {
-          throw new Error('Invalid evaluation');
+        if (
+          typeof input.result !== 'string' ||
+          !['correct', 'partial', 'incorrect'].includes(input.result)
+        ) {
+          throw new ToolInputError(
+            'result 不是有效的评价结果。',
+            'result',
+            '选择 correct、partial 或 incorrect。',
+          );
         }
-        return { result: input.result as string, feedback: textInput(input.feedback) };
+        return { result: input.result, feedback: textInput(input.feedback, 12000, 'feedback') };
       },
       execute(value) {
         if (!submission) {
-          throw new BusinessError('not_allowed', 'No trusted answer');
+          throw new ToolError(
+            'not_allowed',
+            '当前任务没有可评价的用户答案。',
+            '等待用户提交答案，不要自行生成或补传 answer。',
+          );
+        }
+        const saved = business.context.getSubmission(
+          scope.userId,
+          scope.sessionId,
+          submission.stepId,
+        );
+        if (saved) {
+          if (saved.answer !== submission.answer) {
+            throw new ToolError(
+              'conflict',
+              '该题已经保存了不同的答案。',
+              '保留原答案与评价并说明冲突，不能覆盖提交结果。',
+            );
+          }
+          wroteEvaluation = true;
+          return success({ stepId: submission.stepId, submission: saved, alreadySubmitted: true });
         }
         return write('submit_evaluation', value, () => {
           const step = business.steps.submit({
@@ -265,11 +358,29 @@ export function createLearningTools(
       execute(value) {
         return write('complete_session', value, () => {
           const current = refresh();
+          if (!current.completion && current.session.status === 'awaiting_answer') {
+            throw new ToolError(
+              'conflict',
+              '当前步骤正在等待用户回答，不能结算会话。',
+              '展示已有问题并结束本次任务，等待用户作答。',
+            );
+          }
+          if (!current.completion && current.session.status !== 'in_progress') {
+            throw new ToolError(
+              'conflict',
+              '当前会话不在进行中状态。',
+              '让用户恢复会话后再继续，不要反复提交完成操作。',
+            );
+          }
           if (
             !current.completion &&
             (current.currentStep?.kind !== 'summary' || current.session.status !== 'in_progress')
           ) {
-            throw new BusinessError('conflict', 'Save a summary before completion');
+            throw new ToolError(
+              'conflict',
+              '尚未保存学习总结，不能完成会话。',
+              '先保存完整的 summary 步骤，再请求完成会话。',
+            );
           }
           return business.completion.complete({
             userId: scope.userId,

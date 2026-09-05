@@ -35,7 +35,12 @@ export type ToolStatus =
   | 'internal_error';
 export type ToolResult =
   | { readonly status: 'success'; readonly data: JsonValue }
-  | { readonly status: Exclude<ToolStatus, 'success'>; readonly reason: string };
+  | {
+      readonly status: Exclude<ToolStatus, 'success'>;
+      readonly reason: string;
+      readonly field?: string;
+      readonly hint?: string;
+    };
 export interface ToolExecutionObservation {
   readonly callId: string;
   readonly toolName: string;

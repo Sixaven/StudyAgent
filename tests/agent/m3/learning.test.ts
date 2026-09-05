@@ -211,3 +211,53 @@ test('same task repeated save with new callId returns original step and emits on
   assert.equal(result.snapshot?.nextSequence, 1);
   assert.equal(events.filter((event) => event.type === 'step_saved').length, 1);
 });
+
+test('model receives field and hint and can correct a validation failure in the next round', async () => {
+  const business = createLearningFake();
+  let round = 0;
+  const model: Model = async (context) => {
+    round += 1;
+    if (round === 1) {
+      return {
+        kind: 'tools',
+        calls: [
+          { callId: 'invalid', name: 'search_evidence', arguments: { query: 'Agent', count: 9 } },
+        ],
+      };
+    }
+    if (round === 2) {
+      const feedback = context.messages.find((message) => message.role === 'tool');
+      assert.equal(feedback?.role, 'tool');
+      assert.equal(feedback.observation.result.status, 'invalid_input');
+      assert.equal(feedback.observation.result.field, 'count');
+      assert.ok(feedback.observation.result.hint);
+      return {
+        kind: 'tools',
+        calls: [
+          { callId: 'corrected', name: 'search_evidence', arguments: { query: 'Agent', count: 1 } },
+        ],
+      };
+    }
+    if (round === 3) {
+      return {
+        kind: 'tools',
+        calls: [
+          {
+            callId: 'saved',
+            name: 'save_step',
+            arguments: {
+              kind: 'question',
+              content: 'Who executes tools?',
+              assessmentLevel: 1,
+              evidenceIds: [demoEvidenceId],
+            },
+          },
+        ],
+      };
+    }
+    return { kind: 'final', text: 'Question saved' };
+  };
+  const result = await createLearningRunner({ business, model }).run(start);
+  assert.equal(result.task?.reason, 'completed');
+  assert.equal(result.snapshot?.nextSequence, 1);
+});

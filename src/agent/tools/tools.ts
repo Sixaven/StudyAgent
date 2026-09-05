@@ -9,6 +9,9 @@ import {
   type ToolResult,
 } from '../contracts.js';
 
+import { ToolError, ToolInputError, businessFailure } from './tool-errors.js';
+export { ToolInputError } from './tool-errors.js';
+
 export interface ToolExecutionContext {
   readonly scope: TaskScope;
   readonly operationId: string;
@@ -17,7 +20,7 @@ export interface ToolExecutionContext {
 export interface ToolDefinition {
   readonly description: ToolDescription;
   readonly actions: readonly TaskAction[];
-  /** Return validated JSON, or throw. Validation messages never reach the model. */
+  /** Throw ToolInputError for safe guidance; unexpected exceptions remain private. */
   readonly validate: (input: unknown) => JsonValue;
   /** Return only data intended for the model; raw infrastructure responses are forbidden. */
   readonly execute: (
@@ -90,11 +93,19 @@ export function createToolRegistry(definitions: readonly ToolDefinition[]) {
     const definition = registry.get(call.name);
     if (!definition) {
       validation = 'rejected';
-      return observe({ status: 'not_found', reason: 'Unknown tool' });
+      return observe({
+        status: 'not_found',
+        reason: 'Unknown tool',
+        hint: '只调用本次模型输入中列出的工具，不要自行生成工具名。',
+      });
     }
     if (!definition.actions.includes(invocation.scope.action)) {
       validation = 'rejected';
-      return observe({ status: 'not_allowed', reason: 'Tool is not allowed for this action' });
+      return observe({
+        status: 'not_allowed',
+        reason: 'Tool is not allowed for this action',
+        hint: '选择当前动作允许的工具；不要用其他动作的写入工具推进会话。',
+      });
     }
     if (invocation.signal.aborted) {
       return observe({ status: 'unavailable', reason: 'Call cancelled before execution' });
@@ -105,15 +116,26 @@ export function createToolRegistry(definitions: readonly ToolDefinition[]) {
       if (call.arguments !== null && typeof call.arguments === 'object') {
         for (const key of reservedKeys) {
           if (Object.hasOwn(call.arguments, key)) {
-            throw new Error('Model cannot supply trusted scope or original answer');
+            throw new ToolInputError(
+              '该字段由应用提供，模型不能指定或覆盖。',
+              key,
+              '删除该字段，仅提交工具声明的参数；原始答案和作用域由应用注入。',
+            );
           }
         }
       }
       input = freezeData(structuredClone(definition.validate(call.arguments)));
       validation = 'passed';
-    } catch {
+    } catch (error) {
       validation = 'rejected';
-      return observe({ status: 'invalid_input', reason: 'Invalid tool parameters' });
+      if (error instanceof ToolInputError) {
+        return observe(error.result());
+      }
+      return observe({
+        status: 'invalid_input',
+        reason: 'Invalid tool parameters',
+        hint: 'Check the tool parameter schema. If the same valid input fails again, report the failure.',
+      });
     }
 
     const timeoutMs = invocation.timeoutMs ?? 10_000;
@@ -147,11 +169,11 @@ export function createToolRegistry(definitions: readonly ToolDefinition[]) {
       }
       return observe(await Promise.race([result, interrupted]));
     } catch (error) {
+      if (error instanceof ToolError) {
+        return observe(error.result());
+      }
       if (error instanceof BusinessError) {
-        return observe({
-          status: error.code,
-          reason: 'Business operation rejected: ' + error.code,
-        });
+        return observe(businessFailure(error.code));
       }
       return observe({ status: 'internal_error', reason: 'Tool execution failed' });
     } finally {

@@ -59,3 +59,9 @@ LearningAction 明确 start/continue/submit_answer/resume/interrupt 的可信输
 save_step 使用 evidenceIds 引用本任务检索证据或当前步骤保存的证据；转换为原始 Evidence 后调用业务。任务内相同规范化写参数重放原结果；保存位置由最新 nextSequence 决定，operationId 使用 requestId 与业务位置，不用模型 callId。业务长期状态和评价类型继续复用公开出口。
 
 M3 的教学步骤要求至少一个可用证据引用；资料不足直接说明，不保存没有依据的课程。evaluation.feedback 已是持久反馈，不再重复写相同 feedback 步骤。真实业务适配与跨进程恢复留在 M4；本阶段只使用内存替身。
+
+## 结构化错误与职责（2026-09-06）
+
+ToolResult 失败分支增加可选 field、hint，保留 status、reason。ToolInputError 表达可公开的字段校验问题，ToolError 表达已知操作前置条件；任意业务/基础设施异常正文不直接透传。工具协议转换保留完整结果，让模型按具体提示修正下一次请求；错误提示不自行改变任务路由。
+
+learningPrompt 只承担动作目标、教学与证据原则；参数用法归工具描述，业务幂等和状态约束归工具执行与业务服务，finalReason 判断保存事实。提示词不重复参数 schema，也不把具体函数调用序列写成教学目标。

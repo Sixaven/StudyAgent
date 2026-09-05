@@ -1,6 +1,6 @@
 # Agent 学习入口（M1–M3）
 
-M3 已实现单模型流式适配、受控学习工具和终端学习交互。学习模式使用内存业务替身：关闭进程后数据丢失，掌握度/复习结算为预设结果；真实 SQLite 业务接入属于 M4。真实模型入口已具备，当前环境尚无模型凭据，未完成外部 API 验收。
+M3 已实现单模型流式适配、受控学习工具和终端学习交互。学习模式使用内存业务替身：关闭进程后数据丢失，掌握度/复习结算为预设结果；真实 SQLite 业务接入属于 M4。真实模型生成、评价及自动保存下一题已完成一次联调复验，详见 M3 验收记录；不代表每次模型运行都能无误完成。
 
 ## 运行方式
 
@@ -82,3 +82,11 @@ node dist/scripts/demo/agent/agent-demo.js --real
 npm test 覆盖原有业务检查及 M3 流式分片、配置切换、工具校验、重复答案、中断、保存事件和教学闭环。测试中的 HTTP/SSE 为可控响应，不等同于真实模型验收。
 
 源码按 runtime、tools、learning、infrastructure/models 和 bootstrap/agent 分组。演示脚本在 scripts/demo/agent，替身在 scripts/support/agent，固定输入在 fixtures/agent。详情见 [M3 验收记录](acceptance/agent-milestone-3-acceptance.md)。
+
+## 工具错误反馈
+
+失败结果采用 status、reason、可选 field 和 hint：field 指出错误字段（根对象使用 $），reason 说明原因，hint 给出修正方式。已知参数错误、引用错误和学习状态冲突返回具体说明，例如 count 超范围、题目等待回答、未保存总结。模型会在下一轮收到完整失败结果，不仅是错误码。
+
+只有显式编写的 ToolInputError / ToolError 携带可公开指导；内部异常继续脱敏。业务服务未提供公开细节时，只给出错误类别与保守处理建议，不根据异常文本猜测字段。hint 是建议，不会自动触发工具重试或绕过 Runtime 限制。
+
+learningPrompt 描述教学目标与原则，工具参数和状态前置条件由工具说明及校验反馈提供；重复评价读取原结果，交付成功依据代码检查。本轮修改经过离线回归，在线样本记录与限制见验收文档。

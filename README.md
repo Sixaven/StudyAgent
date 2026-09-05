@@ -1,6 +1,6 @@
 # StudyAgent
 
-AI 新知识学习 Agent 的业务后端。当前实现学习状态、证据检索、可信来源采集和 SQLite 存储，通过本地脚本运行；Agent M1–M3 已提供模型循环、执行限制、上下文预算、单模型流式适配和内存学习交互；真实 API 验收待模型凭据，持久业务接入与 UI 任务独立推进。
+AI 新知识学习 Agent 的业务后端。当前实现学习状态、证据检索、可信来源采集和 SQLite 存储，通过本地脚本运行；Agent M1–M3 已提供模型循环、执行限制、上下文预算、单模型流式适配和内存学习交互；真实模型学习交互已完成样本复验，持久业务接入与 UI 任务独立推进。
 
 ## 开始使用
 
@@ -99,4 +99,4 @@ dist/                           编译生成目录，不手工编辑
 
 模型名、服务地址、密钥环境变量名、输出预算和超时集中在 [config/agent-model.json](config/agent-model.json)。切换相同 Chat Completions 协议的模型只修改这个文件；不将密钥写入 JSON。模型适配、学习工具和动作入口分别在 src/infrastructure/models、src/agent/tools 和 src/agent/learning，组装在 src/bootstrap/agent/learning-agent.ts。
 
-当前 M3 只使用内存业务和固定示例 Evidence；不代表持久化学习或真实 RAG 已接入 Agent。完整命令和限制见 [Agent 使用说明](docs/agent-layer-usage.md)，实施与真实 API 待验收项见 [M3 验收记录](docs/acceptance/agent-milestone-3-acceptance.md)。
+当前 M3 只使用内存业务和固定示例 Evidence；不代表持久化学习或真实 RAG 已接入 Agent。完整命令和限制见 [Agent 使用说明](docs/agent-layer-usage.md)，实施与真实 API 复验结果见 [M3 验收记录](docs/acceptance/agent-milestone-3-acceptance.md)。
