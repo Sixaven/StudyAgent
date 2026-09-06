@@ -134,6 +134,7 @@ export class SqliteTaskStore implements TaskStore {
       'reason',
       'error',
       'canRetry',
+      'artifactMessageIds',
     ] as const;
     const visibleChanged = visibleFields.some(
       (field) =>

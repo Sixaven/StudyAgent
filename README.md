@@ -59,16 +59,20 @@ node dist/scripts/demo/agent/learning-demo.js --real
 
 持久化入口也支持 `--real`，可使用 `--config` 指定模型配置文件。切换兼容 Chat Completions、SSE 和 Tool Calling 的服务时调整配置；不同协议需要相应适配器。
 
-## 聊天查询 API
+## 聊天 API
 
 ```sh
 npm run chat:serve
 npm run chat:serve -- --host 127.0.0.1 --port 3001 --user alice --dir var/chat-api-alice
+npm run chat:serve -- --mode script --dir var/chat-api-script
+npm run chat:serve -- --mode real --config config/agent-model.json --dir var/chat-api-real
 ```
 
 默认监听 `http://127.0.0.1:3000`，使用用户 `local-user` 和数据库 `var/chat-api/studyagent.sqlite`。读取已有数据时需指定原数据目录和用户。按 Ctrl+C 停止服务并关闭数据库。
 
-当前 HTTP 入口提供以下 GET 接口，尚未开放发送、SSE、停止和重试：
+默认 `--mode read` 只读，不需要模型凭据。`script` 使用预设路由和教学模型，并发布明确标记的本地 Agent 示例资料；HTTP、SQLite 和业务逻辑均真实。`real` 使用现有模型配置与凭据，不自动创建主题或采集资料，需要事先向选定数据库准备已有主题和已发布资料。
+
+以下读取接口在所有模式开放：
 
 | 路径 | 用途 |
 | --- | --- |
@@ -80,6 +84,14 @@ npm run chat:serve -- --host 127.0.0.1 --port 3001 --user alice --dir var/chat-a
 成功响应使用 `{ "data": ... }`，错误响应使用 `{ "error": { "code": "...", "message": "..." } }`。空库返回空聊天记录，未知请求或任务返回 404。
 
 该单用户服务没有身份认证，默认仅接受本机连接。设备联调时显式设置监听地址，并在可信测试网络中使用。
+
+`script` / `real` 另开放 `POST /api/v1/chat/messages` 和 `GET /api/v1/tasks/{taskId}/events`。发送正文为 `{ "requestId": "客户端生成的 UUID", "text": "学习 Agent" }`，仅允许这两个字段。原文不 trim，上限 2000 Unicode 码点；空白、超长或无效 JSON 在接受前拒绝。首次接受返回 202，重复同一请求返回 200，data 都是 `{ userMessage, task }`；相同 ID 不同正文返回 409。忙时拒绝新消息，同 ID 重放和查询仍可用。接受后的执行失败记录在任务中，正式消息保留。
+
+SSE 首帧是 `task_snapshot`，随后可收到 `task_progress`、`message_saved`、`task_finished`；正文只在保存后整条发送。通用 data 为 `{ chatId, taskId, requestId, ...payload }`，进展仅 processing/searching/saving。每 15 秒心跳，连接内 id 递增，重连从任务快照恢复；不支持事件日志重放。已结束任务发终态快照后关闭，EOF 不表示成功，断开 SSE 不取消生成。
+
+脚本模式可依次发送 `学习 Agent`、`追问：Runtime 是什么？`、`继续`、`回答：Runtime 执行工具。`。追问保留待答题，继续可复用原题；评价与原输入关联，默认学习时长为 20 分钟并保存说明。脚本评价仅用于联调，不代表真实教学质量。
+
+当前完成 M6 的读取/接受/查询/SSE，停止、重试与启动恢复核对留待 M7；新任务的 canRetry=false。启动发现遗留 running/stopping 时拒绝新写入，仍可查询和重放旧请求。关闭时先停止接收、取消并等待执行收尾，再释放 HTTP/SSE 和数据库。真实模型端到端效果和 HarmonyOS 设备联调尚未验收。
 
 ## 代码导航
 

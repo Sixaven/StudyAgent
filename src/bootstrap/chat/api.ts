@@ -1,14 +1,21 @@
 import { openBusinessSystem } from '../business.js';
 import { ChatApiError } from '../../application/chat/contracts.js';
-import type { ChatReadUnit, ChatReadWork } from '../../application/chat/ports.js';
+import type { ChatWriteUnit, ChatWriteWork } from '../../application/chat/ports.js';
 import { ChatQueries } from '../../application/chat/services/queries.js';
 import { SqliteTaskStore } from '../../infrastructure/sqlite/chat-api/task-store.js';
 import { createChatServer } from '../../infrastructure/http/chat/server.js';
+import { ChatAcceptance } from '../../application/chat/services/acceptance.js';
+import { ChatExecution } from '../../application/chat/services/execution.js';
+import { ChatEvents } from '../../infrastructure/http/chat/events.js';
+import { createChatRunner } from '../../agent/chat/runner.js';
+import { createAgentBusiness } from '../agent/business-adapter.js';
+import type { Model } from '../../agent/contracts.js';
+import type { ContextOptions } from '../../agent/runtime/context.js';
 
-export function createChatReadUnit(system: ReturnType<typeof openBusinessSystem>): ChatReadUnit {
+export function createChatReadUnit(system: ReturnType<typeof openBusinessSystem>): ChatWriteUnit {
   const transactions = system.learning.chatTransactions;
   return {
-    run<T>(callback: (access: ChatReadWork) => T): T {
+    run<T>(callback: (access: ChatWriteWork) => T): T {
       let applicationError: ChatApiError | undefined;
       try {
         return transactions.run(
@@ -17,6 +24,7 @@ export function createChatReadUnit(system: ReturnType<typeof openBusinessSystem>
             try {
               return callback({
                 tasks,
+                appendUser: (input) => transactions.appendUser(work, input),
                 getOrCreateChat: (userId) => transactions.getOrCreate(work, userId),
                 getMessages: (scope, beforeSequence, limit) =>
                   transactions.getMessages(work, {
@@ -48,15 +56,56 @@ export async function openChatApi(options: {
   host?: string;
   port?: number;
   business?: Parameters<typeof openBusinessSystem>[0];
+  model?: Model;
+  context?: ContextOptions;
+  modelTimeoutMs?: number;
+  taskTimeoutMs?: number;
 }) {
   if (!options.userId.trim()) {
     throw new Error('userId must not be empty');
   }
+  for (const timeout of [options.modelTimeoutMs, options.taskTimeoutMs]) {
+    if (
+      timeout !== undefined &&
+      (!Number.isSafeInteger(timeout) || timeout <= 0 || timeout > 2_147_483_647)
+    ) {
+      throw new Error('Timeout must be a positive bounded integer');
+    }
+  }
   const system = openBusinessSystem(options.business);
-  const queries = new ChatQueries(createChatReadUnit(system), options.userId);
-  const server = createChatServer(queries);
   try {
+    const unit = createChatReadUnit(system);
+    const queries = new ChatQueries(unit, options.userId);
+    const events = new ChatEvents();
     const pendingTaskId = queries.chat().activeTask?.task.taskId ?? null;
+    const execution = options.model
+      ? new ChatExecution(
+          unit,
+          queries,
+          createChatRunner(
+            {
+              learning: createAgentBusiness(system),
+              messages: system.learning.chat,
+              writes: system.learning.chatLearning,
+            },
+            options.model,
+            {
+              ...(options.context ? { context: options.context } : {}),
+              ...(options.modelTimeoutMs ? { modelTimeoutMs: options.modelTimeoutMs } : {}),
+            },
+          ),
+          events.publish,
+          options.taskTimeoutMs,
+        )
+      : null;
+    const acceptance = new ChatAcceptance(
+      unit,
+      queries,
+      options.userId,
+      (task, text, sessionId) => execution!.dispatch(task, text, sessionId),
+      () => !!execution?.writable && !pendingTaskId,
+    );
+    const server = createChatServer(queries, options.model ? { acceptance, events } : undefined);
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       server.listen(options.port ?? 3000, options.host ?? '127.0.0.1', () => {
@@ -64,14 +113,25 @@ export async function openChatApi(options: {
         resolve();
       });
     });
+    let closing: Promise<void> | null = null;
     return {
       address: server.address(),
       pendingTaskId,
-      async close() {
-        await new Promise<void>((resolve, reject) =>
-          server.close((error) => (error ? reject(error) : resolve())),
-        );
-        await system.close();
+      close(): Promise<void> {
+        if (!closing) {
+          closing = (async () => {
+            const httpClosed = new Promise<void>((resolve) => server.close(() => resolve()));
+            try {
+              await execution?.close();
+              events.close();
+              server.closeAllConnections();
+              await httpClosed;
+            } finally {
+              await system.close();
+            }
+          })();
+        }
+        return closing;
       },
     };
   } catch (error) {

@@ -1,11 +1,37 @@
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage } from 'node:http';
 import { BusinessError } from '../../../business/shared/contracts.js';
 import { ChatApiError } from '../../../application/chat/contracts.js';
 import type { ChatQueries } from '../../../application/chat/services/queries.js';
-import { decodeCursor, pageDto, taskDto } from './dto.js';
+import { decodeCursor, pageDto, taskDto, messageDto } from './dto.js';
+import type { ChatAcceptance } from '../../../application/chat/services/acceptance.js';
+import type { ChatEvents } from './events.js';
 
-export function createChatServer(queries: ChatQueries) {
-  return createServer((request, response) => {
+async function readBody(request: IncomingMessage): Promise<unknown> {
+  if (request.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') {
+    throw new ChatApiError(400, 'invalid_input', '需要 application/json 正文。');
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    const bytes = Buffer.from(chunk as Uint8Array);
+    size += bytes.length;
+    if (size > 32_768) {
+      throw new ChatApiError(413, 'invalid_input', '请求正文过大。');
+    }
+    chunks.push(bytes);
+  }
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
+  } catch {
+    throw new ChatApiError(400, 'invalid_input', 'JSON 正文无效。');
+  }
+}
+
+export function createChatServer(
+  queries: ChatQueries,
+  services?: { acceptance: ChatAcceptance; events: ChatEvents },
+) {
+  return createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json; charset=utf-8');
     response.setHeader('Cache-Control', 'no-store');
     try {
@@ -13,13 +39,33 @@ export function createChatServer(queries: ChatQueries) {
       const path = url.pathname;
       const taskMatch = /^\/api\/v1\/tasks\/([^/]+)$/.exec(path);
       const requestMatch = /^\/api\/v1\/chat\/requests\/([^/]+)$/.exec(path);
+      const eventsMatch = /^\/api\/v1\/tasks\/([^/]+)\/events$/.exec(path);
       const isMessages = path === '/api/v1/chat/messages';
-      if (path !== '/api/v1/chat' && !isMessages && !taskMatch && !requestMatch) {
+      if (
+        path !== '/api/v1/chat' &&
+        !isMessages &&
+        !taskMatch &&
+        !requestMatch &&
+        !(eventsMatch && services)
+      ) {
         throw new ChatApiError(404, 'not_found', '接口不存在。');
       }
+      if (request.method === 'POST' && isMessages && services) {
+        if (url.search) {
+          throw new ChatApiError(400, 'invalid_input', '发送接口不接受查询参数。');
+        }
+        const accepted = services.acceptance.accept(await readBody(request));
+        response.statusCode = accepted.replay ? 200 : 202;
+        response.end(
+          JSON.stringify({
+            data: { userMessage: messageDto(accepted.userMessage), task: taskDto(accepted.view) },
+          }),
+        );
+        return;
+      }
       if (request.method !== 'GET') {
-        response.setHeader('Allow', 'GET');
-        throw new ChatApiError(405, 'method_not_allowed', 'M5 仅开放读取接口。');
+        response.setHeader('Allow', isMessages && services ? 'GET, POST' : 'GET');
+        throw new ChatApiError(405, 'method_not_allowed', '此接口不支持该请求方法。');
       }
       for (const key of url.searchParams.keys()) {
         if (
@@ -31,7 +77,10 @@ export function createChatServer(queries: ChatQueries) {
         }
       }
       let data: unknown;
-      if (path === '/api/v1/chat') {
+      if (eventsMatch && services) {
+        services.events.subscribe(decodeURIComponent(eventsMatch[1]!), response, queries);
+        return;
+      } else if (path === '/api/v1/chat') {
         const view = queries.chat();
         data = {
           chatId: view.chatId,
@@ -71,7 +120,7 @@ export function createChatServer(queries: ChatQueries) {
           unavailable: 503,
           internal_error: 500,
         }[error.code];
-        failure = new ChatApiError(status, error.code, '无法读取当前聊天数据。');
+        failure = new ChatApiError(status, error.code, '无法处理当前聊天数据。');
       }
       response.statusCode = failure.statusCode;
       response.end(

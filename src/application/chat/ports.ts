@@ -11,6 +11,22 @@ import type {
   RequestInput,
   RequestRecord,
 } from './contracts.js';
+import type { MessageInput } from '../../business/learning/services/chat/message-service.js';
+
+export interface ChatWriteWork extends ChatReadWork {
+  appendUser(input: MessageInput): ChatMessage;
+}
+
+export interface ChatWriteUnit extends ChatReadUnit {
+  run<T>(work: (access: ChatWriteWork) => T): T;
+}
+
+export type ChatObservation =
+  | { type: 'task_progress'; taskId: string; phase: import('./contracts.js').ProgressPhase }
+  | { type: 'message_saved'; taskId: string; message: ChatMessage; taskRevision: number }
+  | { type: 'task_finished'; taskId: string; view: TaskView };
+
+export type ChatObserver = (event: ChatObservation) => void;
 
 export interface TaskStore {
   getTask(scope: ChatScope, taskId: string): ExternalTask | null;

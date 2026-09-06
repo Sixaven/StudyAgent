@@ -30,6 +30,7 @@ export interface ResolvedChatAction {
   topic: string | null;
   availableMinutes: number | null;
   goal: string | null;
+  defaultMinutes?: boolean;
 }
 
 export interface ExternalTask {
@@ -49,6 +50,7 @@ export interface ExternalTask {
   reason: string | null;
   error: PublicError | null;
   canRetry: boolean;
+  artifactMessageIds?: readonly string[];
   createdAt: string;
   updatedAt: string;
 }
