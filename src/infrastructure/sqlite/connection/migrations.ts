@@ -4,6 +4,7 @@ import { learningMigration } from '../schema/001-learning.js';
 import { knowledgeMigration } from '../schema/002-knowledge.js';
 import { ingestionMigration } from '../schema/003-ingestion.js';
 import { chatMigration } from '../schema/004-chat.js';
+import { chatApiMigration } from '../schema/005-chat-api.js';
 
 export interface Migration {
   readonly version: number;
@@ -17,6 +18,7 @@ export const migrations: readonly Migration[] = [
   knowledgeMigration,
   ingestionMigration,
   chatMigration,
+  chatApiMigration,
 ];
 
 export function migrate(

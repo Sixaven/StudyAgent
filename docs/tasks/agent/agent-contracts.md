@@ -65,3 +65,11 @@ M3 的教学步骤要求至少一个可用证据引用；资料不足直接说�
 ToolResult 失败分支增加可选 field、hint，保留 status、reason。ToolInputError 表达可公开的字段校验问题，ToolError 表达已知操作前置条件；任意业务/基础设施异常正文不直接透传。工具协议转换保留完整结果，让模型按具体提示修正下一次请求；错误提示不自行改变任务路由。
 
 learningPrompt 只承担动作目标、教学与证据原则；参数用法归工具描述，业务幂等和状态约束归工具执行与业务服务，finalReason 判断保存事实。提示词不重复参数 schema，也不把具体函数调用序列写成教学目标。
+
+## 聊天 API M5 实现映射
+
+公开协议采用 [UI/API v0.3](../ui/ui-api-contract-draft.md)，实现见 `src/application/chat/` 与 `src/infrastructure/http/chat/`。外部 taskId 独立于可空 runtimeTaskId，请求、可信动作目标和聊天执行指针属于应用层，不反向扩展 Runtime 协议。
+
+业务消息 id 映射 messageId，origin.kind 的 interaction 映射 interactive，legacy/local 保留；requestId/taskId 可空并保留初始归属。Citation 使用保存的 Evidence 快照，按引用顺序分配消息内稳定 c1/c2 标识；不插入行内标记。首版 previews=[]、draftId=null，phase 限 processing/searching/saving，错误 details 可携带 existingTaskId。
+
+消息页、activeTask、latestTask 在同一短事务读取；savedMessages 根据原 taskId 的 ArtifactLink 获取并去重，不以 currentStep 替代。读取不增加 revision，终态不能逆转，canRetry 变化增加版本。任务/请求记录通过 chatTransactions.run 的同连接参与者提交，不保存第二份正式消息正文。M5 仅开放读取，发送和成果版本协调由 M6 实现，恢复核对由 M7 实现。见 [M5 验收](../../acceptance/chat-api-milestone-5-acceptance.md)。

@@ -100,3 +100,9 @@ dist/                           编译生成目录，不手工编辑
 模型名、服务地址、密钥环境变量名、输出预算和超时集中在 [config/agent-model.json](config/agent-model.json)。切换相同 Chat Completions 协议的模型只修改这个文件；不将密钥写入 JSON。模型适配、学习工具和动作入口分别在 src/infrastructure/models、src/agent/tools 和 src/agent/learning，组装在 src/bootstrap/agent/learning-agent.ts。
 
 当前 M3 只使用内存业务和固定示例 Evidence；不代表持久化学习或真实 RAG 已接入 Agent。完整命令和限制见 [Agent 使用说明](docs/agent-layer-usage.md)，实施与真实 API 复验结果见 [M3 验收记录](docs/acceptance/agent-milestone-3-acceptance.md)。
+
+## 聊天 API M5
+
+已提供真实 SQLite 的聊天、历史分页、请求及任务读取；运行 `npm run chat:serve`，默认仅监听 `127.0.0.1:3000`，使用独立目录 `var/chat-api`。发送与 SSE 等后续能力尚未开放。
+
+新增 `src/application/chat/`（应用查询）、`src/infrastructure/http/chat/`（HTTP 协议）、`src/infrastructure/sqlite/chat-api/`（请求任务存储）和 `src/bootstrap/chat/api.ts`（组装）。详见 [使用说明](docs/chat-api-usage.md)、[任务清单](docs/tasks/agent/chat-api-tasks.md)和 [M5 验收](docs/acceptance/chat-api-milestone-5-acceptance.md)。
