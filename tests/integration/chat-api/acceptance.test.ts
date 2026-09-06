@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { chatFixture } from '../../support/chat-api.js';
 import { createChatScript } from '../../../fixtures/agent/chat-script.js';
 import { openBusinessSystem } from '../../../src/bootstrap/business.js';
-import { createChatReadUnit, openChatApi } from '../../../src/bootstrap/chat/api.js';
+import { createChatReadUnit } from '../../../src/bootstrap/chat/api.js';
 import { ChatAcceptance } from '../../../src/application/chat/services/acceptance.js';
 import { ChatQueries } from '../../../src/application/chat/services/queries.js';
 import type { ChatWriteUnit } from '../../../src/application/chat/ports.js';
@@ -159,7 +159,7 @@ test('evaluation persists when subsequent model generation fails', async () => {
     assert.equal(result.status, 'failed');
     assert.equal(result.runtimeReason, 'model_error');
     assert.ok(result.savedMessages.some((m) => m.content.includes('演示预设评价')));
-    assert.equal(result.canRetry, false);
+    assert.equal(result.canRetry, true);
   } finally {
     await f.close();
   }
@@ -244,49 +244,6 @@ test('external deadline bounds a model that ignores cancellation and late output
     release({ kind: 'final', text: '{"action":"clarify"}' });
     assert.equal((await f.finished(accepted.data.task.taskId)).revision, final.revision);
   } finally {
-    await f.close();
-  }
-});
-
-test('startup active record blocks new writes but retains replay and query', async () => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const f = await chatFixture(async () => {
-    await gate;
-    return { kind: 'final', text: '{"action":"clarify"}' };
-  });
-  try {
-    const first = await f.post('保留的原消息');
-    let newCalls = 0;
-    const second = await openChatApi({
-      userId: 'alice',
-      business: f.business,
-      port: 0,
-      model: async () => {
-        newCalls += 1;
-        return { kind: 'final', text: '' };
-      },
-    });
-    try {
-      assert.equal(second.pendingTaskId, first.data.task.taskId);
-      assert.ok(second.address && typeof second.address === 'object');
-      const url = `http://127.0.0.1:${second.address.port}/api/v1/chat/messages`;
-      const send = (requestId: string) =>
-        fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ requestId, text: '保留的原消息' }),
-        });
-      assert.equal((await send(randomUUID())).status, 503);
-      assert.equal((await send(first.requestId)).status, 200);
-      assert.equal(newCalls, 0);
-    } finally {
-      await second.close();
-    }
-  } finally {
-    release();
     await f.close();
   }
 });

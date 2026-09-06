@@ -66,14 +66,14 @@ const api = await openChatApi({
       }
     : {}),
 });
-console.log(`Chat API M6 (${values.mode}): http://${values.host}:${values.port}/api/v1/chat`);
+console.log(`Chat API v0.3 (${values.mode}): http://${values.host}:${values.port}/api/v1/chat`);
 console.log(`Database: ${config.databasePath}; user: ${values.user}; model: ${values.mode}`);
 if (values.mode === 'script') {
   console.log('脚本模型与本地模拟资料，仅用于协议/持久化验收，不代表真实教学质量。');
 }
 if (api.pendingTaskId) {
   console.warn(
-    `检测到遗留活跃任务 ${api.pendingTaskId}：恢复核对未实现，初始化未完成，仅开放读取。`,
+    `检测到遗留活跃任务 ${api.pendingTaskId}：已核对保存成果并标记 server_restarted，写入口已开放。`,
   );
 }
 let closing = false;
@@ -81,9 +81,17 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     if (!closing) {
       closing = true;
-      void api.close().catch(() => {
-        process.exitCode = 1;
-      });
+      // If shutdown cannot finish, leave durable facts for startup reconciliation.
+      const deadline = setTimeout(() => {
+        console.error('关闭超过 10 秒，强制退出；下次启动核对未收尾任务。');
+        process.exit(1);
+      }, 10_000);
+      void api
+        .close()
+        .catch(() => {
+          process.exitCode = 1;
+        })
+        .finally(() => clearTimeout(deadline));
     }
   });
 }

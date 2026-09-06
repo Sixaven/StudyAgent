@@ -5,6 +5,7 @@ import type { ChatQueries } from '../../../application/chat/services/queries.js'
 import { decodeCursor, pageDto, taskDto, messageDto } from './dto.js';
 import type { ChatAcceptance } from '../../../application/chat/services/acceptance.js';
 import type { ChatEvents } from './events.js';
+import type { ChatLifecycle } from '../../../application/chat/services/lifecycle.js';
 
 async function readBody(request: IncomingMessage): Promise<unknown> {
   if (request.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') {
@@ -29,7 +30,7 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
 
 export function createChatServer(
   queries: ChatQueries,
-  services?: { acceptance: ChatAcceptance; events: ChatEvents },
+  services?: { acceptance: ChatAcceptance; events: ChatEvents; lifecycle?: ChatLifecycle },
 ) {
   return createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -40,15 +41,35 @@ export function createChatServer(
       const taskMatch = /^\/api\/v1\/tasks\/([^/]+)$/.exec(path);
       const requestMatch = /^\/api\/v1\/chat\/requests\/([^/]+)$/.exec(path);
       const eventsMatch = /^\/api\/v1\/tasks\/([^/]+)\/events$/.exec(path);
+      const controlMatch = /^\/api\/v1\/tasks\/([^/]+)\/(stop|retry)$/.exec(path);
       const isMessages = path === '/api/v1/chat/messages';
       if (
         path !== '/api/v1/chat' &&
         !isMessages &&
         !taskMatch &&
         !requestMatch &&
+        !(controlMatch && services?.lifecycle) &&
         !(eventsMatch && services)
       ) {
         throw new ChatApiError(404, 'not_found', '接口不存在。');
+      }
+      if (controlMatch && services?.lifecycle) {
+        if (request.method !== 'POST') {
+          response.setHeader('Allow', 'POST');
+          throw new ChatApiError(405, 'method_not_allowed', '此接口只接受 POST。');
+        }
+        if (url.search) {
+          throw new ChatApiError(400, 'invalid_input', '控制接口不接受查询参数。');
+        }
+        const id = decodeURIComponent(controlMatch[1]!);
+        const body = await readBody(request);
+        const result =
+          controlMatch[2] === 'stop'
+            ? services.lifecycle.stop(id, body)
+            : services.lifecycle.retry(id, body);
+        response.statusCode = result.statusCode;
+        response.end(JSON.stringify({ data: taskDto(result.view) }));
+        return;
       }
       if (request.method === 'POST' && isMessages && services) {
         if (url.search) {

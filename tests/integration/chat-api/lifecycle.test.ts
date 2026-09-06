@@ -1,0 +1,388 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout } from 'node:timers/promises';
+import { chatFixture } from '../../support/chat-api.js';
+import { createChatScript } from '../../../fixtures/agent/chat-script.js';
+import { openChatApi, createChatReadUnit } from '../../../src/bootstrap/chat/api.js';
+import { openBusinessSystem } from '../../../src/bootstrap/business.js';
+import type { TaskSnapshot } from '../../../src/infrastructure/http/chat/dto.js';
+
+async function control(
+  base: string,
+  taskId: string,
+  kind: 'stop' | 'retry',
+  requestId = randomUUID(),
+) {
+  const response = await fetch(`${base}/tasks/${taskId}/${kind}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ requestId }),
+  });
+  const body = (await response.json()) as {
+    data: TaskSnapshot;
+    error: { code: string; details?: { existingTaskId: string } };
+  };
+  return { response, ...body, requestId };
+}
+
+test('stop during routing persists request, discards late output and never advances latest', async () => {
+  const f = await chatFixture(() => new Promise(() => {}));
+  try {
+    const first = await f.post('尚未路由');
+    const stop = await control(f.base, first.data.task.taskId, 'stop');
+    assert.equal(stop.response.status, 202);
+    assert.equal(stop.data.status, 'stopping');
+    const final = await f.finished(first.data.task.taskId);
+    assert.equal(final.status, 'cancelled');
+    assert.equal(final.reason, 'user_stop');
+    assert.equal(final.canRetry, false);
+    assert.equal(final.savedMessages.length, 1);
+    const replay = await control(f.base, final.taskId, 'stop', stop.requestId);
+    assert.equal(replay.response.status, 200);
+    assert.equal(replay.data.revision, final.revision);
+    const request = (await (await fetch(`${f.base}/chat/requests/${stop.requestId}`)).json()) as {
+      data: { kind: string; task: TaskSnapshot };
+    };
+    assert.equal(request.data.kind, 'stop');
+    assert.equal(request.data.task.taskId, final.taskId);
+    assert.equal(
+      (await control(f.base, final.taskId, 'retry', stop.requestId)).error.code,
+      'request_conflict',
+    );
+    assert.equal((await control(f.base, final.taskId, 'retry')).error.code, 'retry_not_allowed');
+  } finally {
+    await f.close();
+  }
+});
+
+test('retry after saved evaluation continues without routing or evaluating again; unique successor and replay', async () => {
+  const script = createChatScript();
+  let fail = true;
+  let routes = 0;
+  let evaluations = 0;
+  const f = await chatFixture(async (context, signal) => {
+    if (context.system.startsWith('CHAT_ROUTER')) {
+      routes += 1;
+    }
+    if (
+      fail &&
+      context.messages.some(
+        (m) =>
+          m.role === 'tool' &&
+          m.observation.toolName === 'submit_evaluation' &&
+          m.observation.result.status === 'success',
+      )
+    ) {
+      throw new Error('after evaluation');
+    }
+    const result = await script(context, signal);
+    if (result.kind === 'tools') {
+      evaluations += result.calls.filter((call) => call.name === 'submit_evaluation').length;
+    }
+    return result;
+  });
+  try {
+    await f.finished((await f.post('学习 Agent')).data.task.taskId);
+    const original = await f.post('回答：Runtime 执行工具。');
+    const failed = await f.finished(original.data.task.taskId);
+    assert.equal(failed.canRetry, true);
+    const evaluated = failed.savedMessages.find((m) => m.content.includes('演示预设评价'))!;
+    assert.ok(evaluated);
+    const counts = { routes, evaluations };
+    fail = false;
+    const attempts = await Promise.all([
+      control(f.base, failed.taskId, 'retry'),
+      control(f.base, failed.taskId, 'retry'),
+    ]);
+    const accepted = attempts.find((item) => item.response.status === 202)!;
+    const rejected = attempts.find((item) => item.response.status === 409)!;
+    assert.ok(accepted);
+    assert.equal(rejected.error.details?.existingTaskId, accepted.data.taskId);
+    const done = await f.finished(accepted.data.taskId);
+    assert.equal(done.status, 'completed');
+    assert.equal(routes, counts.routes);
+    assert.equal(evaluations, counts.evaluations);
+    assert.ok(
+      done.savedMessages.some(
+        (m) => m.messageId === evaluated.messageId && m.taskId === failed.taskId,
+      ),
+    );
+    assert.equal(done.savedMessages.filter((m) => m.role === 'user').length, 1);
+    const replay = await control(f.base, failed.taskId, 'retry', accepted.requestId);
+    assert.equal(replay.response.status, 200);
+    assert.equal(replay.data.taskId, done.taskId);
+    const old = await f.finished(failed.taskId);
+    assert.equal(old.canRetry, false);
+    assert.equal(old.revision, failed.revision + 1);
+    const terminalStop = await control(f.base, done.taskId, 'stop');
+    assert.equal(terminalStop.response.status, 200);
+    assert.equal(terminalStop.data.status, 'completed');
+  } finally {
+    await f.close();
+  }
+});
+
+test('stop after saved question interrupts session; retry displays same question and new send invalidates retry', async () => {
+  const script = createChatScript();
+  let held!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    held = resolve;
+  });
+  const f = await chatFixture(async (context, signal) => {
+    if (
+      context.messages.some(
+        (m) =>
+          m.role === 'tool' &&
+          m.observation.toolName === 'save_step' &&
+          m.observation.result.status === 'success',
+      )
+    ) {
+      held();
+      return new Promise(() => {});
+    }
+    return script(context, signal);
+  });
+  try {
+    const accepted = await f.post('学习 Agent');
+    await ready;
+    await control(f.base, accepted.data.task.taskId, 'stop');
+    const cancelled = await f.finished(accepted.data.task.taskId);
+    assert.equal(cancelled.canRetry, true);
+    const inspect = openBusinessSystem(f.business);
+    try {
+      const task = createChatReadUnit(inspect).run((work) =>
+        work.tasks.getTask(
+          {
+            userId: 'alice',
+            chatId: cancelled.chatId,
+          },
+          cancelled.taskId,
+        ),
+      )!;
+      assert.equal(
+        inspect.learning.context.getSession('alice', task.action!.sessionId!).session.status,
+        'interrupted',
+      );
+    } finally {
+      await inspect.close();
+    }
+    const retry = await control(f.base, cancelled.taskId, 'retry');
+    const display = await f.finished(retry.data.taskId);
+    assert.equal(display.outcome, 'display');
+    assert.deepEqual(
+      display.savedMessages.map((m) => m.messageId),
+      cancelled.savedMessages.map((m) => m.messageId),
+    );
+    await f.finished((await f.post('切换：不存在的主题')).data.task.taskId);
+    assert.equal(
+      (await control(f.base, cancelled.taskId, 'retry')).error.code,
+      'retry_not_allowed',
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test('next question saved after evaluation is displayed on retry without further model calls', async () => {
+  const script = createChatScript();
+  let calls = 0;
+  const f = await chatFixture(async (context, signal) => {
+    calls += 1;
+    const evaluated = context.messages.some(
+      (m) =>
+        m.role === 'tool' &&
+        m.observation.toolName === 'submit_evaluation' &&
+        m.observation.result.status === 'success',
+    );
+    if (
+      evaluated &&
+      context.messages.some(
+        (m) =>
+          m.role === 'tool' &&
+          m.observation.toolName === 'save_step' &&
+          m.observation.result.status === 'success',
+      )
+    ) {
+      throw new Error('failure after next question commit');
+    }
+    const result = await script(context, signal);
+    if (evaluated && result.kind === 'tools') {
+      return {
+        kind: 'tools',
+        calls: result.calls.map((call) => {
+          if (call.name === 'save_step') {
+            return {
+              ...call,
+              arguments: {
+                ...(call.arguments as Record<string, unknown>),
+                kind: 'question',
+                assessmentLevel: 1,
+                content: '下一题：业务层负责什么？',
+              },
+            };
+          }
+          return call;
+        }),
+      };
+    }
+    return result;
+  });
+  try {
+    await f.finished((await f.post('学习 Agent')).data.task.taskId);
+    const original = await f.finished((await f.post('回答：Runtime。')).data.task.taskId);
+    assert.equal(original.status, 'failed');
+    assert.ok(original.savedMessages.some((m) => m.content.startsWith('下一题')));
+    const previousCalls = calls;
+    const retried = await control(f.base, original.taskId, 'retry');
+    const result = await f.finished(retried.data.taskId);
+    assert.equal(result.status, 'completed');
+    assert.equal(result.outcome, 'display');
+    assert.equal(calls, previousCalls);
+    assert.deepEqual(
+      result.savedMessages.map((m) => m.messageId),
+      original.savedMessages.map((m) => m.messageId),
+    );
+  } finally {
+    await f.close();
+  }
+});
+
+test('graceful close cancels a model ignoring abort and commits server_shutdown before database close', async () => {
+  const f = await chatFixture(() => new Promise(() => {}));
+  try {
+    const accepted = await f.post('hello');
+    await f.api.close();
+    const api = await openChatApi({ userId: 'alice', port: 0, business: f.business });
+    try {
+      assert.equal(api.pendingTaskId, null);
+      assert.ok(api.address && typeof api.address === 'object');
+      const response = await fetch(
+        `http://127.0.0.1:${api.address.port}/api/v1/tasks/${accepted.data.task.taskId}`,
+      );
+      const body = (await response.json()) as { data: TaskSnapshot };
+      assert.equal(body.data.reason, 'server_shutdown');
+      assert.equal(body.data.status, 'failed');
+    } finally {
+      await api.close();
+    }
+  } finally {
+    await f.close();
+  }
+});
+
+for (const stage of ['router', 'submit_evaluation', 'save_step', 'stopping']) {
+  test(`abrupt child process exit at ${stage}: startup reconciles original request without model replay`, async () => {
+    const f = await chatFixture();
+    await f.api.close();
+    const child = fork(
+      new URL('../../support/chat-process.js', import.meta.url),
+      [f.business.config.databasePath, stage],
+      { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] },
+    );
+    let childError = '';
+    child.stderr?.on('data', (chunk: Buffer) => {
+      childError += chunk.toString();
+    });
+    let held = false;
+    child.on('message', (message) => {
+      if ((message as { type: string }).type === 'held') {
+        held = true;
+      }
+    });
+    try {
+      const ready = await new Promise<{ address: { port: number } }>((resolve, reject) => {
+        child.on('message', (message) => {
+          if ((message as { type: string }).type === 'ready') {
+            resolve(message as { address: { port: number } });
+          }
+        });
+        child.once('exit', () => reject(new Error(childError)));
+      });
+      const base = `http://127.0.0.1:${ready.address.port}/api/v1`;
+      async function send(text: string) {
+        const requestId = randomUUID();
+        const response = await fetch(base + '/chat/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ requestId, text }),
+        });
+        assert.equal(response.status, 202);
+        return { ...((await response.json()) as { data: { task: TaskSnapshot } }), requestId };
+      }
+      let accepted = await send(stage === 'router' ? 'hello' : '学习 Agent');
+      if (stage === 'submit_evaluation') {
+        for (let i = 0; i < 500; i += 1) {
+          const snapshot = (await (
+            await fetch(base + '/tasks/' + accepted.data.task.taskId)
+          ).json()) as { data: TaskSnapshot };
+          if (snapshot.data.status === 'completed') {
+            break;
+          }
+          await setTimeout(10);
+        }
+        accepted = await send('回答：Runtime。');
+      }
+      for (let i = 0; i < 500 && !held; i += 1) {
+        await setTimeout(10);
+      }
+      assert.equal(held, true);
+      let stopRequest: Promise<unknown> | undefined;
+      if (stage === 'stopping') {
+        const stopped = new Promise<void>((resolve) =>
+          child.on('message', (message) => {
+            if ((message as { type: string }).type === 'stop-held') {
+              resolve();
+            }
+          }),
+        );
+        stopRequest = control(base, accepted.data.task.taskId, 'stop').catch(() => {});
+        await stopped;
+      }
+      const exited = once(child, 'exit');
+      child.kill('SIGKILL');
+      await exited;
+      await stopRequest;
+      let calls = 0;
+      const api = await openChatApi({
+        userId: 'alice',
+        port: 0,
+        business: f.business,
+        model: async () => {
+          calls += 1;
+          return { kind: 'final', text: '{"action":"clarify"}' };
+        },
+      });
+      try {
+        assert.equal(api.pendingTaskId, accepted.data.task.taskId);
+        assert.ok(api.address && typeof api.address === 'object');
+        const recoveredBase = `http://127.0.0.1:${api.address.port}/api/v1`;
+        const result = (await (
+          await fetch(recoveredBase + '/chat/requests/' + accepted.requestId)
+        ).json()) as { data: { task: TaskSnapshot } };
+        const task = result.data.task;
+        assert.equal(task.status, 'failed');
+        assert.equal(task.reason, 'server_restarted');
+        assert.equal(task.canRetry, !['router', 'stopping'].includes(stage));
+        if (stage === 'submit_evaluation') {
+          assert.ok(task.savedMessages.some((m) => m.content.includes('演示预设评价')));
+        }
+        assert.equal(calls, 0);
+        const stop = await control(recoveredBase, task.taskId, 'stop');
+        assert.equal(stop.response.status, 200);
+        assert.equal(stop.data.revision, task.revision);
+      } finally {
+        await api.close();
+      }
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, 'exit');
+        child.kill('SIGKILL');
+        await exited;
+      }
+      await f.close();
+    }
+  });
+}

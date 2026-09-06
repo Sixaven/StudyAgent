@@ -146,7 +146,9 @@ test('HTTP reads persisted original-task artifacts, stable pagination and scoped
     const first = (await read(await fetch(`${base}/chat`))).data;
     assert.equal(first.messages.length, 50);
     assert.equal(first.messages[0]!.sequence, 6);
-    assert.equal(first.activeTask.taskId, first.latestTask.taskId);
+    assert.equal(first.activeTask, null);
+    assert.equal(first.latestTask.taskId, 'task-1');
+    assert.equal(first.latestTask.reason, 'server_restarted');
     assert.equal(api.pendingTaskId, 'task-1');
     const task = (await read(await fetch(`${base}/tasks/task-1`))).data;
     assert.deepEqual(
@@ -156,7 +158,7 @@ test('HTTP reads persisted original-task artifacts, stable pagination and scoped
     assert.equal(task.savedMessages[0]!.origin, 'interactive');
     assert.equal(task.savedMessages[0]!.requestId, 'request-1');
     assert.deepEqual(task.previews, []);
-    assert.equal(task.revision, 1);
+    assert.equal(task.revision, 2);
     assert.equal(task.runtimeTaskId, undefined);
     const request = (await read(await fetch(`${base}/chat/requests/request-1`))).data;
     assert.deepEqual(request.task, task);
@@ -170,7 +172,7 @@ test('HTTP reads persisted original-task artifacts, stable pagination and scoped
     assert.equal((await fetch(`${bob}/tasks/task-1`)).status, 404);
     assert.equal((await fetch(`${bob}/chat/requests/request-1`)).status, 404);
     assert.equal((await fetch(`${bob}/chat/messages?before=${first.olderCursor}`)).status, 400);
-    assert.equal((await read(await fetch(`${base}/tasks/task-1`))).data.revision, 1);
+    assert.equal((await read(await fetch(`${base}/tasks/task-1`))).data.revision, 2);
   } finally {
     await other.close();
     await api.close();

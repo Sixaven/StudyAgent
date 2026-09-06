@@ -6,6 +6,7 @@ import {
 } from '../contracts.js';
 import type { ChatObserver, ChatReadUnit } from '../ports.js';
 import type { ChatQueries } from './queries.js';
+import type { ChatRecovery } from './lifecycle.js';
 
 export interface ExecutionHooks {
   resolved(action: ResolvedChatAction): void;
@@ -28,7 +29,8 @@ export type ChatRun = (
 ) => Promise<ChatRunResult>;
 
 export class ChatExecution {
-  private active: { controller: AbortController; done: Promise<void> } | null = null;
+  private active: { taskId: string; controller: AbortController; done: Promise<void> } | null =
+    null;
   private closing = false;
 
   constructor(
@@ -37,6 +39,7 @@ export class ChatExecution {
     private readonly run: ChatRun,
     private readonly observe: ChatObserver,
     private readonly timeoutMs = 180_000,
+    private readonly recovery?: ChatRecovery,
   ) {}
 
   get writable(): boolean {
@@ -47,11 +50,17 @@ export class ChatExecution {
     const controller = new AbortController();
     // The microtask starts only after acceptance committed and reserved this slot.
     const done = Promise.resolve().then(() => this.execute(task, text, sessionId, controller));
-    this.active = { controller, done };
+    this.active = { taskId: task.taskId, controller, done };
     // A storage failure can leave a durable running record for startup recovery.
     // Never repeat the accepted input or produce an unhandled rejection.
     void done.catch(() => {});
   };
+
+  stop(taskId: string): void {
+    if (this.active?.taskId === taskId) {
+      this.active.controller.abort('user_stop');
+    }
+  }
 
   private publish(event: Parameters<ChatObserver>[0]): void {
     try {
@@ -144,22 +153,40 @@ export class ChatExecution {
         hooks.progress('saving');
         saved();
         const failed = failure || !result?.success;
+        const cancelled =
+          failed && controller.signal.aborted && controller.signal.reason === 'user_stop';
+        const current = this.queries.task(initial.taskId).task;
+        if (failed) {
+          this.recovery?.interrupt(current);
+        }
+        const safe = failed && !!this.recovery?.canResume(current);
         let reason: string | null = null;
         if (failed) {
           reason = result?.runtimeReason ?? 'execution_error';
           if (controller.signal.aborted) {
-            reason = this.closing ? 'server_shutdown' : 'deadline';
+            reason = 'deadline';
+            if (cancelled) {
+              reason = 'user_stop';
+            } else if (this.closing) {
+              reason = 'server_shutdown';
+            }
           }
         }
+        let status: ExternalTask['status'] = 'completed';
+        if (cancelled) {
+          status = 'cancelled';
+        } else if (failed) {
+          status = 'failed';
+        }
         update({
-          status: failed ? 'failed' : 'completed',
+          status,
           outcome: result?.outcome ?? null,
           runtimeReason: result?.runtimeReason ?? null,
           reason,
           error: failed
             ? { code: 'execution_failed', message: '处理未完成，已保存的消息仍可查看。' }
             : null,
-          canRetry: false,
+          canRetry: safe,
         });
       } finally {
         this.active = null;

@@ -16,12 +16,16 @@ export function createChatRunner(
   const budget =
     (options.context?.totalTokens ?? 16_384) - (options.context?.outputTokens ?? 4096) - 1024;
   return async (task, text, sessionId, hooks, signal) => {
-    const snapshot = sessionId
-      ? business.learning.context.getSession(task.userId, sessionId)
+    const targetSessionId = task.kind === 'retry' ? (task.action?.sessionId ?? null) : sessionId;
+    const snapshot = targetSessionId
+      ? business.learning.context.getSession(task.userId, targetSessionId)
       : null;
-    let action = await routeChat(model, text, snapshot, signal, options.modelTimeoutMs, budget);
+    let action =
+      task.kind === 'retry' && task.action
+        ? task.action
+        : await routeChat(model, text, snapshot, signal, options.modelTimeoutMs, budget);
     signal.throwIfAborted();
-    if (action.action === 'start' || action.action === 'switch_topic') {
+    if (task.kind !== 'retry' && (action.action === 'start' || action.action === 'switch_topic')) {
       try {
         // Resolve only existing topics. Ambiguity is an ordinary clarification.
         const topic = business.learning.topics.resolve(action.topic!);
@@ -34,6 +38,15 @@ export function createChatRunner(
       }
     }
     hooks.resolved(action);
+    if (task.kind === 'retry' && ['clarify', 'follow_up'].includes(action.action)) {
+      const saved = business.messages.getArtifacts({
+        ...task,
+        key: { kind: 'task', id: task.taskId },
+      });
+      if (saved.messages.some((message) => message.role === 'assistant')) {
+        return { success: true, outcome: 'display', runtimeReason: null };
+      }
+    }
     const saveReply = (content: string, references: readonly Evidence[] = [], suffix = 'reply') => {
       signal.throwIfAborted();
       hooks.progress('saving');
@@ -147,7 +160,23 @@ export function createChatRunner(
       },
     });
     let input: LearningAction;
-    if (action.action === 'start' || action.action === 'switch_topic') {
+    const savedSubmission =
+      action.action === 'submit_answer' && action.sessionId && action.stepId
+        ? business.learning.context.getSubmission(task.userId, action.sessionId, action.stepId)
+        : null;
+    if (
+      task.kind === 'retry' &&
+      action.sessionId &&
+      (['start', 'switch_topic'].includes(action.action) || savedSubmission)
+    ) {
+      // Keep the original action/step durable; only the remaining operation becomes continue.
+      input = {
+        action: 'continue',
+        userId: task.userId,
+        requestId: task.requestId,
+        sessionId: action.sessionId,
+      };
+    } else if (action.action === 'start' || action.action === 'switch_topic') {
       input = {
         action: 'start',
         userId: task.userId,

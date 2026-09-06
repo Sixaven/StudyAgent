@@ -3,6 +3,13 @@ import { ChatApiError, type ExternalTask } from '../contracts.js';
 import type { ChatWriteUnit } from '../ports.js';
 import type { ChatQueries } from './queries.js';
 
+export function isRequestId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+  );
+}
+
 export function validateSend(value: unknown): { requestId: string; text: string } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new ChatApiError(400, 'invalid_input', '需要 requestId 和 text。');
@@ -10,10 +17,7 @@ export function validateSend(value: unknown): { requestId: string; text: string 
   const input = value as Record<string, unknown>;
   if (
     Object.keys(input).some((key) => !['requestId', 'text'].includes(key)) ||
-    typeof input.requestId !== 'string' ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-      input.requestId,
-    ) ||
+    !isRequestId(input.requestId) ||
     typeof input.text !== 'string' ||
     !input.text.trim() ||
     Array.from(input.text).length > 2000

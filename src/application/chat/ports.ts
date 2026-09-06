@@ -15,6 +15,11 @@ import type { MessageInput } from '../../business/learning/services/chat/message
 
 export interface ChatWriteWork extends ChatReadWork {
   appendUser(input: MessageInput): ChatMessage;
+  linkArtifacts(
+    input: Parameters<
+      import('../../business/learning/services/chat/message-service.js').MessageService['linkArtifacts']
+    >[0],
+  ): readonly ChatMessage[];
 }
 
 export interface ChatWriteUnit extends ChatReadUnit {

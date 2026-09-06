@@ -11,6 +11,8 @@ import { createChatRunner } from '../../agent/chat/runner.js';
 import { createAgentBusiness } from '../agent/business-adapter.js';
 import type { Model } from '../../agent/contracts.js';
 import type { ContextOptions } from '../../agent/runtime/context.js';
+import { ChatLifecycle } from '../../application/chat/services/lifecycle.js';
+import { createChatRecovery } from '../../agent/chat/recovery/policy.js';
 
 export function createChatReadUnit(system: ReturnType<typeof openBusinessSystem>): ChatWriteUnit {
   const transactions = system.learning.chatTransactions;
@@ -25,6 +27,7 @@ export function createChatReadUnit(system: ReturnType<typeof openBusinessSystem>
               return callback({
                 tasks,
                 appendUser: (input) => transactions.appendUser(work, input),
+                linkArtifacts: (input) => transactions.linkArtifacts(work, input),
                 getOrCreateChat: (userId) => transactions.getOrCreate(work, userId),
                 getMessages: (scope, beforeSequence, limit) =>
                   transactions.getMessages(work, {
@@ -77,7 +80,7 @@ export async function openChatApi(options: {
     const unit = createChatReadUnit(system);
     const queries = new ChatQueries(unit, options.userId);
     const events = new ChatEvents();
-    const pendingTaskId = queries.chat().activeTask?.task.taskId ?? null;
+    const recovery = createChatRecovery(createAgentBusiness(system));
     const execution = options.model
       ? new ChatExecution(
           unit,
@@ -96,6 +99,7 @@ export async function openChatApi(options: {
           ),
           events.publish,
           options.taskTimeoutMs,
+          recovery,
         )
       : null;
     const acceptance = new ChatAcceptance(
@@ -103,9 +107,14 @@ export async function openChatApi(options: {
       queries,
       options.userId,
       (task, text, sessionId) => execution!.dispatch(task, text, sessionId),
-      () => !!execution?.writable && !pendingTaskId,
+      () => !!execution?.writable,
     );
-    const server = createChatServer(queries, options.model ? { acceptance, events } : undefined);
+    const lifecycle = new ChatLifecycle(unit, queries, options.userId, recovery, execution);
+    const pendingTaskId = lifecycle.reconcile();
+    const server = createChatServer(
+      queries,
+      options.model ? { acceptance, events, lifecycle } : undefined,
+    );
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       server.listen(options.port ?? 3000, options.host ?? '127.0.0.1', () => {

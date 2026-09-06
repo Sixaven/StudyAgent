@@ -91,7 +91,13 @@ SSE 首帧是 `task_snapshot`，随后可收到 `task_progress`、`message_saved
 
 脚本模式可依次发送 `学习 Agent`、`追问：Runtime 是什么？`、`继续`、`回答：Runtime 执行工具。`。追问保留待答题，继续可复用原题；评价与原输入关联，默认学习时长为 20 分钟并保存说明。脚本评价仅用于联调，不代表真实教学质量。
 
-当前完成 M6 的读取/接受/查询/SSE，停止、重试与启动恢复核对留待 M7；新任务的 canRetry=false。启动发现遗留 running/stopping 时拒绝新写入，仍可查询和重放旧请求。关闭时先停止接收、取消并等待执行收尾，再释放 HTTP/SSE 和数据库。真实模型端到端效果和 HarmonyOS 设备联调尚未验收。
+M7 已交付 v0.3 服务端停止、重试与重启核对。`script` / `real` 另开放 `POST /api/v1/tasks/{taskId}/stop` 和 `/retry`，正文均为 `{ "requestId": "新的 UUID" }`，data 直接是 TaskSnapshot。停止活跃任务返回 202/stopping，执行退出并按业务规则中断后才返回终态；停止已结束任务返回 200，不改写终态。每次控制操作都可通过原 requestId 查询或幂等重发。
+
+重试只接受最近一次已接受发送/重试的 failed/cancelled 任务，且须 canRetry=true、没有活跃任务或直接后继。它复用原用户消息、确认过的动作和原题；已保存评价不再评价，下一题已保存则展示，否则继续生成。一个原任务只有一个直接重试后继；同 ID 重发返回 200/原后继，另一个 ID 返回 409/retry_not_allowed 与 details.existingTaskId。接受新消息/重试会持久撤销旧任务资格并递增 revision，GET 和停止不会改变 latestTask。
+
+同一个数据库只运行一个聊天服务进程。启动先将遗留 running/stopping 核对为 failed/server_restarted，按已保存成果设置 canRetry，再开放请求；不自动重放模型或业务写入。未完成路由、目标会话缺失，以及开始会话时尚未确认会话标识的任务 canRetry=false；保留原消息，由用户明确发起下一步。Ctrl+C 先停止接受、取消并等待执行收尾，再释放 HTTP/SSE 和数据库；CLI 最多等待 10 秒，超时退出留下记录供下次核对。
+
+运行 `npm run chat:acceptance` 验证真实本地 HTTP/SSE、停止重试、部分成果及子进程强制退出恢复，使用脚本模型和临时数据库。`npm run chat:acceptance -- --real` 显式调用配置的真实模型，使用临时模拟资料做回复冒烟；缺少凭据报告未执行并返回退出码 2。故障注入仍由脚本模式验证。真实模型端到端效果和 HarmonyOS 设备联调尚未验收。
 
 ## 代码导航
 
