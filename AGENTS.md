@@ -2,7 +2,7 @@
 
 ## 项目架构
 
-StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。当前已实现业务后端，使用 Node.js 22.x、TypeScript 和 SQLite 全文检索，通过命令行脚本运行；Agent Runtime 与 UI 仍按独立任务规划推进，不要把规划视为已实现能力。
+StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。后端使用 Node.js 22.x、TypeScript 和 SQLite 全文检索，提供业务服务、Agent 执行与 HTTP 适配；HarmonyOS UI 位于独立工程。
 
 ### 源码分层
 
@@ -11,7 +11,9 @@ StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。�
   - `knowledge/`：资料版本、规范化、切块、证据检索、发布和引用校验。
   - `ingestion/`：白名单来源、增量发现、采集流水线、质量校验和有限重试。
   - `shared/`：时钟、标识、UTC 时间及业务错误等最小共用契约。
-- `src/infrastructure/`：业务接口的具体技术实现。
+- `src/agent/`：模型—工具循环、上下文组织、受控工具和学习动作编排。
+- `src/application/chat/`：面向聊天客户端的应用契约与服务编排。
+- `src/infrastructure/`：业务和应用接口的具体技术实现。
   - `sqlite/connection/`：数据库连接、事务与迁移执行；`sqlite/schema/` 保存有序迁移定义。
   - `sqlite/learning/`、`sqlite/knowledge/`、`sqlite/ingestion/`：分别实现学习存储、资料与全文检索、采集记录存储。
   - `sources/`：HTTP、RSS/Atom、GitHub Release 与正文解析。
@@ -26,7 +28,7 @@ StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。�
 - 主集成入口是 `src/bootstrap/business.ts` 中的 `openBusinessSystem()`，提供 learning、knowledge.query、management.publish/history、ingestion.run 和 close。
 - 学习状态服务接收完整步骤和结构化评价，按确定性规则结算；模型不直接决定或写入长期掌握度。
 - 会话完成、掌握度、复习安排及相关历史同事务提交；重复提交和重复完成保留幂等语义。事务中不等待网络或模型。
-- 采集通过 KnowledgePublishPort 发布，查询通过 KnowledgeQueryPort 返回 Evidence；后续 Agent 只能获得受控能力，不能获得整个管理入口。
+- 采集通过 KnowledgePublishPort 发布，查询通过 KnowledgeQueryPort 返回 Evidence；Agent 只能获得受控能力，不能获得整个管理入口。
 - 资料版本、切块与全文索引完整发布后才切换默认版本；历史学习引用绑定原版本快照，不随当前版本变化改绑。
 - 查询的 found、no_evidence 与 unavailable 含义不同；存储或索引故障不能当作无匹配结果。
 - 正常集成入口由外层统一拥有数据库关闭权；停止接收请求后取消并等待采集结束，再释放连接。
@@ -36,9 +38,8 @@ StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。�
 - `config/sources.json` 保存来源白名单；`fixtures/knowledge/` 保存固定资料和查询样例。
 - `scripts/demo/` 是学习、知识与整体业务演示；`scripts/operations/` 是数据库初始化和采集命令；`scripts/acceptance/` 是真实采集验收入口。
 - `tests/foundation/` 检查基础设施和类型契约，`tests/business/` 检查各模块，`tests/integration/` 检查跨模块闭环，`tests/support/` 保存检查辅助代码。
-- `docs/tasks/business/` 保存业务任务与决策，`docs/tasks/agent/` 保存 Agent 规划，`docs/acceptance/` 保存阶段验收记录。
 - `var/` 是运行数据目录，`dist/` 是编译产物，`node_modules/` 是依赖目录；均不属于手工维护的源码。
-- 目录导航见 `README.md`，运行方式见 `docs/business-layer-usage.md`。执行任务前读取对应任务和决策文件，以 Milestone 为阶段验收目标、Task 为具体执行单元。
+- 项目说明、目录导航和运行方式见 `README.md`。修改前核对相关源码、公开契约和检查用例，确保说明与实际行为一致。
 
 常用命令：`npm run typecheck` 检查类型，`npm test` 构建并执行自动化检查，`npm run business:demo` 运行离线业务闭环。`npm run business:acceptance` 和采集命令涉及真实网络，不作为纯目录或格式调整的默认检查。
 
@@ -59,7 +60,7 @@ StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。�
 
 - 按职责划分目录，通常每个目录保持 3～4 个直接文件；不将子目录数量计入文件数。
 - 业务模块按实际职责划分 domain、policies、services、ports 等子目录，不强制每个模块都有相同层级。
-- 一个目录超过 4 个文件时先检查职责是否混杂；同类验收记录、根目录工具配置等可以保留合理例外。
+- 一个目录超过 4 个文件时先检查职责是否混杂；根目录工具配置等可以保留合理例外。
 - 不为凑数量创建没有独立职责的空目录或多余层级。
 - 调整路径时同步更新导入、命令、测试和文档；不要手工修改 node_modules、dist 或运行数据库。
 

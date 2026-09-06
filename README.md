@@ -1,10 +1,12 @@
 # StudyAgent
 
-AI 新知识学习 Agent 的业务后端。当前实现学习状态、证据检索、可信来源采集和 SQLite 存储，通过本地脚本运行；Agent M1–M3 已提供模型循环、执行限制、上下文预算、单模型流式适配和内存学习交互；真实模型学习交互已完成样本复验，持久业务接入与 UI 任务独立推进。
+面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo 后端。通过手写 Single Agent 的模型—工具循环，结合可信资料检索、学习评价和复习安排，探索可恢复、可追溯的学习交互。
+
+后端使用 Node.js、TypeScript 和 SQLite，包含资料采集、全文检索、学习与聊天记录持久化、Agent 执行和聊天查询 API。HarmonyOS 原生 UI 位于独立工程。
 
 ## 开始使用
 
-使用 Node 22.17+（22.x）。
+使用 Node.js 22.17+（22.x），在项目根目录执行：
 
 ```sh
 npm ci
@@ -12,97 +14,100 @@ npm test
 npm run business:demo
 ```
 
-固定资料演示不需要网络；真实采集使用 `npm run ingest`。详细参数见 [业务层使用说明](docs/business-layer-usage.md)。
+业务演示使用固定资料，不需要网络。运行数据保存在 `var/`，编译产物位于 `dist/`。
 
-## 目录导航
+## 演示与采集
 
-```text
-src/
-  bootstrap/                    创建服务、注入依赖、管理资源生命周期
-  business/
-    learning/
-      domain/                   学习对象、会话状态转换
-      policies/                 评价聚合、掌握度和复习规则
-      ports/                    学习状态与主题存储接口
-      services/
-        session/                会话与步骤操作
-        settlement/             结算与复习管理
-        context-service.ts      范围限定的上下文读取
-        topic-service.ts        规范主题管理
-        service-support.ts      服务共用的校验和幂等执行
-      index.ts                  学习模块公开出口
-    knowledge/
-      domain/                   资料、切块、证据及结果类型
-      processing/               正文规范化和切块
-      retrieval/                查询规则、别名及证据组装
-      services/                 查询、发布及历史引用校验
-      ports/                    存储、查询、发布及检索事件契约
-      index.ts                  知识模块公开出口
-    ingestion/
-      domain/                   来源、候选、运行状态和来源注册
-      policies/                 质量检查与有限重试
-      ports/                    来源适配、运行存储及原始归档接口
-      services/                 单条资料流水线和整次运行编排
-      index.ts                  采集模块公开出口
-    shared/                     时钟、标识、业务错误等基础契约
-  infrastructure/
-    sqlite/
-      connection/               数据库连接、事务及迁移执行
-      schema/                   按版本排列的数据库结构
-      learning/                 学习与主题 SQL 实现
-      knowledge/                资料存储与全文检索实现
-      ingestion/                采集运行存储实现
-    models/                     模型配置读取与 Chat Completions 流式适配
-    sources/                    HTTP、Feed、Release 和正文解析
-    raw-files/                  原始响应文件归档
-    scheduling/                 单体定时采集
-scripts/
-  demo/                         学习、知识、组合业务演示
-  operations/                   数据库初始化与采集命令
-  acceptance/                   真实采集验收入口
-tests/
-  foundation/                   配置、事务、迁移及类型契约
-  business/                     学习、知识和采集模块检查
-  integration/                  跨模块业务闭环检查
-  support/                      并发检查用 worker
-docs/
-  tasks/
-    business/                   业务任务及实现决策
-    agent/                      Agent 规划及实现决策
-    task-format.md              共用任务格式
-  acceptance/                   五个业务 Milestone 的验收记录
-config/                         来源白名单和 agent-model.json 模型配置
-fixtures/                       固定资料与查询样例
-var/                            本地运行数据，不入版本控制
-dist/                           编译生成目录，不手工编辑
+| 命令 | 用途 |
+| --- | --- |
+| `npm run learning:demo` | 演示学习状态、评价与结算 |
+| `npm run knowledge:demo` | 演示资料发布、检索与引用 |
+| `npm run business:demo` | 运行离线业务闭环 |
+| `npm run chat:demo` | 演示聊天消息持久化与恢复 |
+| `npm run agent:demo` | 观察模型—工具循环、执行限制和取消 |
+| `npm run agent:learning` | 使用脚本模型进行内存学习交互 |
+| `npm run agent:persistent` | 使用脚本模型和真实 SQLite 演示持久化学习 |
+| `npm run db:init` | 初始化业务数据库 |
+| `npm run ingest` | 从白名单来源执行真实网络采集 |
+
+来源配置位于 [config/sources.json](config/sources.json)。采集通过固定工作流发现、获取和发布资料，Agent 通过受控工具查询证据。
+
+脚本模型使用预设输出，用于观察执行和状态变化；其评价不代表真实模型的教学质量。内存学习入口使用固定示例资料，退出进程后不保留状态。持久化入口使用真实全文检索和引用校验，支持关闭后恢复已保存的学习事实。
+
+构建后可分次运行持久化学习：
+
+```sh
+node dist/scripts/demo/agent/agent-learning-demo.js init
+node dist/scripts/demo/agent/agent-learning-demo.js start Agent
+node dist/scripts/demo/agent/agent-learning-demo.js show SESSION_ID
+node dist/scripts/demo/agent/agent-learning-demo.js answer SESSION_ID STEP_ID "原始答案"
+node dist/scripts/demo/agent/agent-learning-demo.js resume SESSION_ID
 ```
 
-每个源码目录通常不超过 4 个直接文件；根目录工具配置、同类验收记录属于合理例外。`sources/` 和 `bootstrap/` 各有 4 个相关文件，保持这一层即可。
+将 `SESSION_ID` 和 `STEP_ID` 替换为命令输出的实际标识。手动开始前先运行 `init` 发布固定资料；可使用 `--dir` 指定独立数据目录。恢复以已保存的完整步骤、答案和评价为准，不恢复半次模型输出。
 
-## 阅读和开发
+## 模型配置
 
-从 `scripts/demo/learning-demo.ts` 看调用方式，再看 `src/bootstrap/business.ts` 的组装，最后进入相应业务服务。业务服务依赖 ports 声明的能力，具体 SQL 和网络实现由 bootstrap 注入。
+[config/agent-model.json](config/agent-model.json) 配置模型名称、Chat Completions 服务地址、密钥环境变量名、上下文与输出预算以及超时。API 密钥通过 `apiKeyEnv` 指定的进程环境变量提供，不写入 JSON；脚本不会自动加载 `.env`。
 
-根目录的 `AGENTS.md` 定义开发约定。执行 `npm run format` 整理格式，`npm run format:check` 检查格式。目录变更已同步到 [业务 Task 清单](docs/tasks/business/business-layer-tasks.md)和 [Agent Task 清单](docs/tasks/agent/agent-layer-tasks.md)。任务 ID 和业务约定保持不变。
+真实模型模式示例：
 
-## Agent M1–M2 学习入口
+```sh
+npm run build
+node dist/scripts/demo/agent/learning-demo.js --real
+```
 
-运行 npm run agent:demo，观察工具调用、结果回填与下一轮回复。M2 增加失败降级、重复到限、主动取消和预算裁剪演示；默认脚本模式不访问真实模型或数据库；--real 可连接配置的模型。详见 [Agent 使用说明](docs/agent-layer-usage.md) 和 [M2 验收记录](docs/acceptance/agent-milestone-2-acceptance.md)。
+持久化入口也支持 `--real`，可使用 `--config` 指定模型配置文件。切换兼容 Chat Completions、SSE 和 Tool Calling 的服务时调整配置；不同协议需要相应适配器。
 
-代码入口为 scripts/demo/agent/agent-demo.ts；核心位于 src/agent/contracts.ts、src/agent/runtime/runtime.ts 和 src/agent/tools/tools.ts，组装位于 src/bootstrap/agent/create-agent.ts。检查位于 tests/agent/，演示辅助代码位于 scripts/support/agent/。
+## 聊天查询 API
 
-参见 [Agent 使用说明](docs/agent-layer-usage.md) 和 [M1 验收记录](docs/acceptance/agent-milestone-1-acceptance.md)。上下文预算与运行边界已在 M2 实现；M3 已接入真实模型适配与内存学习写入；持久化业务集成仍属 M4。
+```sh
+npm run chat:serve
+npm run chat:serve -- --host 127.0.0.1 --port 3001 --user alice --dir var/chat-api-alice
+```
 
-## Agent M3 学习交互与模型配置
+默认监听 `http://127.0.0.1:3000`，使用用户 `local-user` 和数据库 `var/chat-api/studyagent.sqlite`。读取已有数据时需指定原数据目录和用户。按 Ctrl+C 停止服务并关闭数据库。
 
-运行 `npm run agent:learning` 进入脚本模型的内存学习交互，或构建后运行 `node dist/scripts/demo/agent/learning-demo.js --auto` 查看完整离线流程。真实模型模式追加 `--real`，需要配置对应环境变量中的 API 密钥。
+当前 HTTP 入口提供以下 GET 接口，尚未开放发送、SSE、停止和重试：
 
-模型名、服务地址、密钥环境变量名、输出预算和超时集中在 [config/agent-model.json](config/agent-model.json)。切换相同 Chat Completions 协议的模型只修改这个文件；不将密钥写入 JSON。模型适配、学习工具和动作入口分别在 src/infrastructure/models、src/agent/tools 和 src/agent/learning，组装在 src/bootstrap/agent/learning-agent.ts。
+| 路径 | 用途 |
+| --- | --- |
+| `/api/v1/chat` | 聊天快照、最新消息及任务状态 |
+| `/api/v1/chat/messages?before={cursor}&limit=50` | 分页读取历史；limit 为 1–100 |
+| `/api/v1/chat/requests/{requestId}` | 查询请求关联任务 |
+| `/api/v1/tasks/{taskId}` | 查询任务快照 |
 
-当前 M3 只使用内存业务和固定示例 Evidence；不代表持久化学习或真实 RAG 已接入 Agent。完整命令和限制见 [Agent 使用说明](docs/agent-layer-usage.md)，实施与真实 API 复验结果见 [M3 验收记录](docs/acceptance/agent-milestone-3-acceptance.md)。
+成功响应使用 `{ "data": ... }`，错误响应使用 `{ "error": { "code": "...", "message": "..." } }`。空库返回空聊天记录，未知请求或任务返回 404。
 
-## 聊天 API M5
+该单用户服务没有身份认证，默认仅接受本机连接。设备联调时显式设置监听地址，并在可信测试网络中使用。
 
-已提供真实 SQLite 的聊天、历史分页、请求及任务读取；运行 `npm run chat:serve`，默认仅监听 `127.0.0.1:3000`，使用独立目录 `var/chat-api`。发送与 SSE 等后续能力尚未开放。
+## 代码导航
 
-新增 `src/application/chat/`（应用查询）、`src/infrastructure/http/chat/`（HTTP 协议）、`src/infrastructure/sqlite/chat-api/`（请求任务存储）和 `src/bootstrap/chat/api.ts`（组装）。详见 [使用说明](docs/chat-api-usage.md)、[任务清单](docs/tasks/agent/chat-api-tasks.md)和 [M5 验收](docs/acceptance/chat-api-milestone-5-acceptance.md)。
+| 目录 | 职责 |
+| --- | --- |
+| `src/business/learning/` | 学习、聊天消息、掌握度与复习规则 |
+| `src/business/knowledge/` | 资料版本、切块、证据检索与引用校验 |
+| `src/business/ingestion/` | 白名单来源与固定采集工作流 |
+| `src/agent/` | Runtime、上下文、工具和学习动作编排 |
+| `src/application/chat/` | 聊天应用契约与服务编排 |
+| `src/infrastructure/` | SQLite、模型、HTTP、来源和文件存储实现 |
+| `src/bootstrap/` | 配置、依赖注入与资源生命周期 |
+| `scripts/` | 演示、运维与真实采集检查入口 |
+| `tests/` | 类型契约、业务规则、Agent 与集成检查 |
+| `config/`、`fixtures/` | 运行配置与固定示例资料 |
+
+可从 `scripts/demo/learning-demo.ts` 阅读业务调用方式，再看 `src/bootstrap/business.ts` 的组装。Agent 循环入口位于 `src/agent/runtime/runtime.ts`，聊天 HTTP 入口由 `src/bootstrap/chat/api.ts` 组装。
+
+业务服务依赖领域类型与 ports，基础设施提供具体实现。Agent 只获得受控学习与查询能力；掌握度和复习安排由业务规则结算，模型不直接写入长期学习状态。
+
+## 开发检查
+
+开发约定见 [AGENTS.md](AGENTS.md)。
+
+```sh
+npm run typecheck
+npm run format:check
+npm test
+```
+
+使用 `npm run format` 格式化源码、脚本与测试。`npm run business:acceptance` 和 `npm run ingest:acceptance` 涉及真实网络，应按需单独执行。
