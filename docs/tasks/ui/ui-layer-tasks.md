@@ -1,6 +1,6 @@
 # UI 层开发任务
 
-2026-09-06。状态：M1 全部完成，包含 Agent 协议确认、UI 错误详情类型/转换及文档样例同步。M2 的 Markdown/代码、来源查看及模拟发送闭环已完成，API 20 构建和 26 项本地测试通过；M3–M4 尚未执行。详见 [M1 验收记录](../../acceptance/ui-milestone-1-acceptance.md)与 [M2 验收记录](../../acceptance/ui-milestone-2-acceptance.md)。
+2026-09-06。状态：M1 全部完成，包含 Agent 协议确认、UI 错误详情类型/转换及文档样例同步。M2 的 Markdown/代码、来源查看及模拟发送闭环已完成，API 20 构建和 26 项本地测试通过；M3 客户端 HTTP/SSE 实现及协议替身设备检查已完成，真实 Agent API 连通门槛仍未关闭；M4 尚未执行。详见 [M1 验收记录](../../acceptance/ui-milestone-1-acceptance.md)、[M2 验收记录](../../acceptance/ui-milestone-2-acceptance.md)与 [M3 验收记录](../../acceptance/ui-milestone-3-acceptance.md)。
 
 依据：[UI/API 契约 v0.3](./ui-api-contract-draft.md)、[Agent 评审](./ui-api-contract-agent-review.md)及本会话已确认的首版范围。格式遵循 [Task 编写约定](../task-format.md)。以 Milestone 为阶段性可运行结果，以 Task 为执行单元，不按单个文件机械拆分。
 
@@ -245,24 +245,34 @@ UI 只向 Agent 层对接以下能力，服务端代码不在本清单修改范�
 - UI 工程通信适配、开发地址配置和必要网络权限；不持有页面状态。
 
 文件与工作清单：
-- [ ] 新建 `entry/src/main/ets/chat/transport/RcpTransport.ets`
+- [x] 新建 `entry/src/main/ets/chat/transport/RcpTransport.ets`
   核对 SDK 的 RCP 请求、超时和资源释放方式，统一编码、请求取消和生命周期；主动释放请求与调用 stop 接口分别处理。对未知接受结果不进行隐式 POST 重试。
-- [ ] 新建 `entry/src/main/ets/chat/transport/ChatApi.ets`
+- [x] 新建 `entry/src/main/ets/chat/transport/ChatApi.ets`
   实现 ChatService 的普通请求方法，校验响应 envelope、ID、枚举、消息字段和 task revision；将服务端 JSON 转换为客户端类型。接收已终止的发送响应，不假设 202 必然仍在运行。
-- [ ] 新建 `entry/src/main/ets/chat/transport/ApiError.ets`
+- [x] 新建 `entry/src/main/ets/chat/transport/ResponseValidation.ets`
+  集中校验不可信 JSON 的字段、枚举、安全整数、时间、正式消息、引用定位和任务快照；供 HTTP 与 SSE 共用，不在组件内解析协议。
+- [x] 新建 `entry/src/main/ets/chat/transport/ApiError.ets`
   统一传输失败、协议错误及 HTTP 拒绝；保留安全 error.code/message 和已约定的结构化冲突详情。请求未接受与结果未知不能合并成同一“重新发送”操作。
-- [ ] 新建 `entry/src/main/ets/chat/bootstrap/ChatConfig.ets`
+- [x] 新建 `entry/src/main/ets/chat/bootstrap/ChatConfig.ets`
   配置真实 base URL、请求超时和模拟/真实模式；开发设备可访问的地址由运行配置提供，不把 localhost 假定为开发电脑，不包含模型密钥。
-- [ ] 修改 `entry/src/main/ets/chat/bootstrap/ChatDependencies.ets`
+- [x] 修改 `entry/src/main/ets/chat/bootstrap/ChatDependencies.ets`
   注入真实 ChatApi 或 FakeChatService，页面无需切换调用方式；启动时显式选模式，不因网络故障静默回退到假结果。
-- [ ] 修改 `entry/src/main/module.json5`
+- [x] 修改 `entry/src/main/module.json5`
   增加 SDK 所需网络权限，保持现有 phone 入口和 Ability 配置。
-- [ ] 新建 `entry/src/test/chat/transport/ChatApi.test.ets`
+- [x] 新建 `entry/src/test/chat/transport/ChatApi.test.ets`
   检查空归属历史消息、HTTP 拒绝、响应非法、超时/断线、任务失败但 HTTP 成功及已终止发送响应。
-- [ ] 修改 `entry/src/test/List.test.ets`
+- [x] 修改 `entry/src/test/List.test.ets`
   注册 ChatApi 检查。
-- [ ] 修改 `docs/ui-development.md`
+- [x] 修改 `docs/ui-development.md`
   记录 SDK 编译、实际服务端地址配置方法和设备网络接入；真实接口尚不可用时明确记录门槛，不将替身结果写作真实连通。
+
+补充实施文件：
+- [x] 修改 `entry/src/main/ets/pages/Index.ets`
+  根据显式运行模式显示“模拟预览”或“在线服务”，不将真实通信模式等同于 Agent 已验收。
+- [x] 新建 `entry/src/test/chat/transport/ProtocolTransport.ets`
+  提供可控 HTTP/SSE 协议替身及字节编码样例，支持重复、迟到、断流和缺口检查。
+- [x] 新建 `docs/testing/chat-protocol-server.mjs`
+  提供仅监听本机的 normal/eof/failed 固定协议场景，用于设备 RCP 通信复核；不实现 Agent 或业务服务。
 
 ### UI-NET-02：接收 SSE 并安全合并任务事件
 
@@ -276,22 +286,28 @@ UI 只向 Agent 层对接以下能力，服务端代码不在本清单修改范�
 - UI 工程流式传输与首版事件归一化，不透传 Runtime 内部工具或模型增量。
 
 文件与工作清单：
-- [ ] 新建 `entry/src/main/ets/chat/streaming/SseDecoder.ets`
+- [x] 新建 `entry/src/main/ets/chat/streaming/SseDecoder.ets`
   实现 UTF-8 增量解码、SSE 帧缓冲、CRLF/LF、多行 data 和注释心跳；一次 RCP 回调不视为完整 JSON。设置有界缓冲，异常帧进入核对，不用 EOF 伪造完成。
-- [ ] 新建 `entry/src/main/ets/chat/streaming/ChatEvents.ets`
+- [x] 新建 `entry/src/main/ets/chat/streaming/ChatEvents.ets`
   校验和映射四种首版事件，未知事件忽略；已知事件非法字段报告协议错误。保留 taskId、requestId、taskRevision 和完整正式消息，不解析后续 reply_* 正文。
-- [ ] 新建 `entry/src/main/ets/chat/streaming/TaskSubscription.ets`
+- [x] 新建 `entry/src/main/ets/chat/streaming/TaskSubscription.ets`
   通过 RCP 管理订阅和释放，使用订阅代次隔离迟到回调；连接内事件 ID 去重，发现缺口从新快照核对，不使用 Last-Event-ID 假装持久回放。
-- [ ] 修改 `entry/src/main/ets/chat/transport/ChatApi.ets`
+- [x] 修改 `entry/src/main/ets/chat/transport/ChatApi.ets`
   接入订阅实现；释放观察只关闭本地连接。初始终态快照即完成观察，不等待额外 task_finished。
-- [ ] 修改 `entry/src/main/ets/chat/state/ChatViewModel.ets`
+- [x] 修改 `entry/src/main/ets/chat/state/ChatViewModel.ets`
   按任务版本合并状态，较低版本不回退；正式消息按 ID 独立幂等合并，防止并发 HTTP 快照/事件丢消息。不同任务 revision 不比较大小；断流仅进入核对，不解除未知任务的发送限制。
-- [ ] 新建 `entry/src/test/chat/transport/SseDecoder.test.ets`
+- [x] 新建 `entry/src/test/chat/transport/SseDecoder.test.ets`
   覆盖中文分字节、帧跨块、多帧同块、心跳、非法 JSON、有界缓冲及未带终态的 EOF。
-- [ ] 新建 `entry/src/test/chat/state/TaskEvents.test.ets`
+- [x] 新建 `entry/src/test/chat/state/TaskEvents.test.ets`
   覆盖重复/迟到事件、较旧快照、直接终态快照和保存成果后失败。
-- [ ] 修改 `entry/src/test/List.test.ets`
+- [x] 修改 `entry/src/test/List.test.ets`
   注册 SseDecoder 和 TaskEvents 检查。
+
+实施记录：UI-NET-01/02 的客户端文件工作已完成，API 20 构建通过，51 项 Hypium 测试通过，Lint 0 错误/原有 6 条组件拆分建议。已有 API 20 模拟器通过 RCP 实测读取聊天、发送接受、中文/emoji 分块保存消息和终态；EOF 场景保留成果并进入 checking。以上设备通信对端为明确标注的协议替身。详见 [M3 验收记录](../../acceptance/ui-milestone-3-acceptance.md)。
+
+剩余阶段门槛：
+- [ ] Agent 层交付真实聊天读取/接受/查询和 SSE 接口及启动方式后，完成真实服务连通复核。
+  当前规划库源码和运行脚本尚未提供这些公开接口，不能把已完成的 Agent M4 持久学习集成当作 HTTP/API 交付。此门槛向 Agent 层对接，本次未发现需 UI 与业务层直接协商的新问题，也未修改服务端源码。
 
 ## Milestone 4：完成停止、重试、恢复和真实闭环
 
