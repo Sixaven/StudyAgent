@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test dist/tests/foundation/*.test.js dist/tests/business/*.test.js dist/tests/integration/*.test.js dist/tests/agent/*.test.js dist/tests/agent/m3/*.test.js dist/tests/agent/chat/*.test.js dist/tests/integration/chat-api/*.test.js",
+    "test": "npm run build && node --test dist/tests/foundation/*.test.js dist/tests/business/*.test.js dist/tests/integration/*.test.js dist/tests/agent/*.test.js dist/tests/agent/m3/*.test.js dist/tests/agent/chat/*.test.js dist/tests/integration/chat-api/*.test.js dist/tests/agent/langchain/*.test.js",
     "db:init": "npm run build && node dist/scripts/operations/db-init.js",
     "knowledge:demo": "npm run build && node dist/scripts/demo/knowledge-demo.js",
     "business:demo": "npm run build && node dist/scripts/demo/business-demo.js",
@@ -24,7 +24,8 @@
     "format:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.ts\" \"tests/**/*.ts\" \"fixtures/agent/**/*.ts\"",
     "agent:demo": "npm run build && node dist/scripts/demo/agent/agent-demo.js",
     "agent:learning": "npm run build && node dist/scripts/demo/agent/learning-demo.js",
-    "agent:persistent": "npm run build && node dist/scripts/demo/agent/agent-learning-demo.js"
+    "agent:persistent": "npm run build && node dist/scripts/demo/agent/agent-learning-demo.js",
+    "langchain:basics": "npm run build && node dist/scripts/demo/langchain/basics.js"
   },
   "keywords": [],
   "author": "",
@@ -37,8 +38,11 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "@langchain/core": "1.2.9",
     "cheerio": "^1.2.0",
     "fast-xml-parser": "^5.11.1",
-    "turndown": "^7.2.4"
+    "langchain": "1.5.10",
+    "turndown": "^7.2.4",
+    "zod": "4.5.4"
   }
 }

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { BusinessError } from '../../business/shared/contracts.js';
 import type { AgentBusinessPort, LearningSnapshot } from './business-port.js';
-import type { EventSink, Model, TaskAction, TaskResult, BusinessFacts } from '../contracts.js';
+import type { EventSink, TaskAction, TaskResult, BusinessFacts } from '../contracts.js';
 import { createLearningTools } from '../tools/learning-tools.js';
 import { jsonData } from '../tools/learning-inputs.js';
 import { createContextBuilder, type ContextOptions } from '../runtime/context.js';
-import { runTask } from '../runtime/runtime.js';
+import type { EngineSelection } from '../engines/contracts.js';
+import { createManualEngine } from '../engines/manual.js';
 import type { RuntimeLimits } from '../runtime/limits.js';
 import { learningPrompt } from './prompts.js';
 
@@ -49,14 +50,16 @@ export function snapshotFacts(snapshot: LearningSnapshot): BusinessFacts {
   return { scope: snapshot.scope, stateVersion: snapshot.stateVersion, data: jsonData(snapshot) };
 }
 
-export function createLearningRunner(options: {
-  business: AgentBusinessPort;
-  model: Model;
-  events?: EventSink;
-  onSnapshot?: (snapshot: LearningSnapshot) => void;
-  context?: ContextOptions;
-  limits?: Partial<RuntimeLimits>;
-}) {
+export function createLearningRunner(
+  options: EngineSelection & {
+    business: AgentBusinessPort;
+    events?: EventSink;
+    onSnapshot?: (snapshot: LearningSnapshot) => void;
+    context?: ContextOptions;
+    limits?: Partial<RuntimeLimits>;
+  },
+) {
+  const engine = options.engine ?? createManualEngine(options.model);
   const running = new Map<string, { controller: AbortController; finished: Promise<void> }>();
   const starting = new Set<string>();
   const business = options.business;
@@ -190,7 +193,7 @@ export function createLearningRunner(options: {
         system: learningPrompt(scope.action),
       });
       options.onSnapshot?.(structuredClone(snapshot));
-      const task = await runTask(
+      const task = await engine.run(
         {
           taskId: randomUUID(),
           scope,
@@ -201,7 +204,6 @@ export function createLearningRunner(options: {
           fragments: tools.evidenceFragments(),
         },
         {
-          model: options.model,
           tools: tools.registry,
           buildContext: context,
           ...(options.events ? { events: options.events } : {}),

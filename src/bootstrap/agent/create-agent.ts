@@ -1,20 +1,23 @@
 import type { TaskInput } from '../../agent/contracts.js';
-import { runTask, type RuntimeDependencies } from '../../agent/runtime/runtime.js';
+import type { EngineDependencies, EngineSelection } from '../../agent/engines/contracts.js';
+import { createManualEngine } from '../../agent/engines/manual.js';
 
 import { createContextBuilder, type ContextOptions } from '../../agent/runtime/context.js';
 export function createAgent(
-  dependencies: Omit<RuntimeDependencies, 'buildContext'> & {
-    buildContext?: RuntimeDependencies['buildContext'];
-    context?: ContextOptions;
-  },
+  dependencies: EngineSelection &
+    Omit<EngineDependencies, 'buildContext'> & {
+      buildContext?: EngineDependencies['buildContext'];
+      context?: ContextOptions;
+    },
 ) {
+  const engine = dependencies.engine ?? createManualEngine(dependencies.model);
   const boundDependencies = Object.freeze({
     ...dependencies,
     buildContext: dependencies.buildContext ?? createContextBuilder(dependencies.context),
   });
   return {
     run(input: TaskInput, signal?: AbortSignal) {
-      return runTask(input, boundDependencies, signal);
+      return engine.run(input, boundDependencies, signal);
     },
   };
 }
