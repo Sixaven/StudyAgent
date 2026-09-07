@@ -1,3 +1,5 @@
+import { createConfiguredEngine } from '../../../src/bootstrap/agent/engines/factory.js';
+import { LearningScriptModel } from '../../../fixtures/agent/langchain/script.js';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { createLearningAgent } from '../../../src/bootstrap/agent/learning-agent.js';
@@ -12,6 +14,21 @@ const configPath = configIndex < 0 ? 'config/agent-model.json' : process.argv[co
 if (!configPath) {
   throw new Error('--config requires a path');
 }
+const runtimeIndex = process.argv.indexOf('--runtime');
+const runtimePath = runtimeIndex < 0 ? 'config/agent-runtime.json' : process.argv[runtimeIndex + 1];
+if (!runtimePath) {
+  throw new Error('--runtime requires a path');
+}
+const selected = createConfiguredEngine({
+  configPath,
+  runtimePath,
+  mode: real ? 'real' : 'script',
+  scripts: {
+    manual: createLearningScript,
+    langchain: () => new LearningScriptModel(createLearningScript()),
+  },
+});
+console.log('engine/model:', selected.label);
 let snapshot: LearningResult['snapshot'];
 const business = createLearningFake();
 const agent = createLearningAgent(business, {
@@ -19,7 +36,7 @@ const agent = createLearningAgent(business, {
   onSnapshot(value) {
     snapshot = value;
   },
-  ...(real ? {} : { model: createLearningScript() }),
+  engine: selected.engine,
   events(event) {
     if (event.type === 'model_delta') {
       process.stdout.write(event.text);

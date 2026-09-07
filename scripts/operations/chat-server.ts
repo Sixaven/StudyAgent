@@ -4,10 +4,12 @@ import { loadConfig } from '../../src/bootstrap/config.js';
 import { openChatApi } from '../../src/bootstrap/chat/api.js';
 import { openBusinessSystem } from '../../src/bootstrap/business.js';
 import { loadModelConfig } from '../../src/infrastructure/models/model-config.js';
-import { createChatModel } from '../../src/infrastructure/models/chat-model.js';
+import { createConfiguredEngine } from '../../src/bootstrap/agent/engines/factory.js';
+import { LearningScriptModel } from '../../fixtures/agent/langchain/script.js';
+import { loadRuntimeConfig } from '../../src/bootstrap/agent/engines/config.js';
 import { createChatScript } from '../../fixtures/agent/chat-script.js';
 import { publishAgentFixture } from '../support/agent/persistent-fixture.js';
-import type { Model } from '../../src/agent/contracts.js';
+import type { AgentEngine } from '../../src/agent/engines/contracts.js';
 
 const { values } = parseArgs({
   options: {
@@ -17,6 +19,7 @@ const { values } = parseArgs({
     dir: { type: 'string', default: 'var/chat-api' },
     mode: { type: 'string', default: 'read' },
     config: { type: 'string', default: 'config/agent-model.json' },
+    runtime: { type: 'string', default: 'config/agent-runtime.json' },
   },
 });
 if (
@@ -36,26 +39,39 @@ const config = loadConfig({
 if (!['read', 'script', 'real'].includes(values.mode!)) {
   throw new Error('mode must be read, script or real');
 }
-let model: Model | undefined;
+let engine: AgentEngine | undefined;
 let modelConfig: ReturnType<typeof loadModelConfig> | undefined;
-if (values.mode === 'real') {
-  modelConfig = loadModelConfig(values.config);
-  model = createChatModel(modelConfig);
-} else if (values.mode === 'script') {
-  const fixtureSystem = openBusinessSystem({ config });
-  try {
-    publishAgentFixture(fixtureSystem);
-  } finally {
-    await fixtureSystem.close();
+let label = 'read-only';
+if (values.mode === 'read') {
+  label = loadRuntimeConfig(values.runtime).engine + ' / read-only';
+} else {
+  const selected = createConfiguredEngine({
+    runtimePath: values.runtime!,
+    configPath: values.config!,
+    mode: values.mode as 'script' | 'real',
+    scripts: {
+      manual: createChatScript,
+      langchain: () => new LearningScriptModel(createChatScript()),
+    },
+  });
+  engine = selected.engine;
+  modelConfig = selected.config;
+  label = selected.label;
+  if (values.mode === 'script') {
+    const fixtureSystem = openBusinessSystem({ config });
+    try {
+      publishAgentFixture(fixtureSystem);
+    } finally {
+      await fixtureSystem.close();
+    }
   }
-  model = createChatScript();
 }
 const api = await openChatApi({
   userId: values.user!,
   host: values.host!,
   port: Number(values.port),
   business: { config },
-  ...(model ? { model } : {}),
+  ...(engine ? { engine } : {}),
   ...(modelConfig
     ? {
         modelTimeoutMs: modelConfig.modelTimeoutMs,
@@ -67,7 +83,7 @@ const api = await openChatApi({
     : {}),
 });
 console.log(`Chat API v0.3 (${values.mode}): http://${values.host}:${values.port}/api/v1/chat`);
-console.log(`Database: ${config.databasePath}; user: ${values.user}; model: ${values.mode}`);
+console.log(`Database: ${config.databasePath}; user: ${values.user}; engine/model: ${label}`);
 if (values.mode === 'script') {
   console.log('脚本模型与本地模拟资料，仅用于协议/持久化验收，不代表真实教学质量。');
 }

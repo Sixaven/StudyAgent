@@ -25,6 +25,7 @@
     "agent:demo": "npm run build && node dist/scripts/demo/agent/agent-demo.js",
     "agent:learning": "npm run build && node dist/scripts/demo/agent/learning-demo.js",
     "agent:persistent": "npm run build && node dist/scripts/demo/agent/agent-learning-demo.js",
+    "langchain:compare": "npm run build && node dist/scripts/demo/langchain/compare.js",
     "langchain:basics": "npm run build && node dist/scripts/demo/langchain/basics.js"
   },
   "keywords": [],

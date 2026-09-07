@@ -10,6 +10,7 @@ import { ChatEvents } from '../../infrastructure/http/chat/events.js';
 import { createChatRunner } from '../../agent/chat/runner.js';
 import { createAgentBusiness } from '../agent/business-adapter.js';
 import type { Model } from '../../agent/contracts.js';
+import type { AgentEngine } from '../../agent/engines/contracts.js';
 import type { ContextOptions } from '../../agent/runtime/context.js';
 import { ChatLifecycle } from '../../application/chat/services/lifecycle.js';
 import { createChatRecovery } from '../../agent/chat/recovery/policy.js';
@@ -60,10 +61,15 @@ export async function openChatApi(options: {
   port?: number;
   business?: Parameters<typeof openBusinessSystem>[0];
   model?: Model;
+  engine?: AgentEngine;
   context?: ContextOptions;
   modelTimeoutMs?: number;
   taskTimeoutMs?: number;
 }) {
+  if (options.engine && options.model) {
+    throw new Error('Specify engine or model, not both');
+  }
+  const selected = options.engine ?? options.model;
   if (!options.userId.trim()) {
     throw new Error('userId must not be empty');
   }
@@ -81,7 +87,7 @@ export async function openChatApi(options: {
     const queries = new ChatQueries(unit, options.userId);
     const events = new ChatEvents();
     const recovery = createChatRecovery(createAgentBusiness(system));
-    const execution = options.model
+    const execution = selected
       ? new ChatExecution(
           unit,
           queries,
@@ -91,7 +97,7 @@ export async function openChatApi(options: {
               messages: system.learning.chat,
               writes: system.learning.chatLearning,
             },
-            options.model,
+            selected,
             {
               ...(options.context ? { context: options.context } : {}),
               ...(options.modelTimeoutMs ? { modelTimeoutMs: options.modelTimeoutMs } : {}),
@@ -113,7 +119,7 @@ export async function openChatApi(options: {
     const pendingTaskId = lifecycle.reconcile();
     const server = createChatServer(
       queries,
-      options.model ? { acceptance, events, lifecycle } : undefined,
+      selected ? { acceptance, events, lifecycle } : undefined,
     );
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);

@@ -1,6 +1,8 @@
 import { BusinessError } from '../../business/shared/contracts.js';
 import type { Evidence } from '../../business/knowledge/index.js';
 import type { Model } from '../contracts.js';
+import type { AgentEngine } from '../engines/contracts.js';
+import { createManualEngine } from '../engines/manual.js';
 import { createLearningRunner, type LearningAction } from '../learning/learning-task.js';
 import type { ContextOptions } from '../runtime/context.js';
 import type { ChatRun } from '../../application/chat/services/execution.js';
@@ -10,9 +12,11 @@ import { chatLearningBusiness } from './tools.js';
 
 export function createChatRunner(
   business: ChatBusiness,
-  model: Model,
+  selected: Model | AgentEngine,
   options: { modelTimeoutMs?: number; context?: ContextOptions } = {},
 ): ChatRun {
+  const engine = typeof selected === 'function' ? createManualEngine(selected) : selected;
+  const model = engine.model;
   const budget =
     (options.context?.totalTokens ?? 16_384) - (options.context?.outputTokens ?? 4096) - 1024;
   return async (task, text, sessionId, hooks, signal) => {
@@ -138,7 +142,7 @@ export function createChatRunner(
     };
     const runner = createLearningRunner({
       business: learning,
-      model,
+      engine,
       ...(options.context ? { context: options.context } : {}),
       ...(options.modelTimeoutMs ? { limits: { modelTimeoutMs: options.modelTimeoutMs } } : {}),
       events(event) {

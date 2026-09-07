@@ -108,7 +108,10 @@ core 1.2.9、zod 4.5.4，以及 M2 的 @langchain/openai 1.5.11。
 M2 已实现 `createLangChainEngine(model)`，可通过已有 engine 参数注入学习服务：框架驱动循环，
 现有注册表校验和执行工具，中间件保证同轮顺序、写后刷新、上下文预算及取消限制。
 `npm run langchain:basics -- --real` 显式使用模型配置和环境凭据运行只读工具示例；默认离线。
-当前正常入口仍默认手写引擎；配置文件切换与完整聊天 API 对照属于 M3。
+M3 已接通配置切换：`config/agent-runtime.json` 默认 `{"engine":"manual"}`，改为 `{"engine":"langchain"}` 后重启生效；`--runtime 路径` 可指定另一份配置。
+`chat:serve -- --mode script/real`、`agent:learning` 和 `agent:persistent` 使用所选引擎；read 模式不创建模型。
+运行 `npm run langchain:compare` 在两套临时 SQLite 中对照完整聊天，默认离线；`--real` 显式访问真实模型。
+配置错误不会回退，UI 契约保持一致。[M3 验收记录](docs/acceptance/langchain-agent-acceptance.md) 区分离线通过与尚未验收的真实模型效果。
 
 | 目录 | 职责 |
 | --- | --- |

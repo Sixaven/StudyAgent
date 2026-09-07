@@ -1,3 +1,5 @@
+import { createConfiguredEngine } from '../../../src/bootstrap/agent/engines/factory.js';
+import { LearningScriptModel } from '../../../fixtures/agent/langchain/script.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -28,6 +30,7 @@ function option(name: string, fallback: string): string {
 }
 const directory = resolve(option('--dir', 'var/agent-m4-demo'));
 const configPath = option('--config', 'config/agent-model.json');
+const runtimePath = option('--runtime', 'config/agent-runtime.json');
 const realIndex = argumentsList.indexOf('--real');
 const real = realIndex >= 0;
 if (real) {
@@ -52,11 +55,19 @@ const stop = () => cancellation.abort();
 process.once('SIGINT', stop);
 try {
   const business = createAgentBusiness(system);
+  const selected = createConfiguredEngine({
+    configPath,
+    runtimePath,
+    mode: real && ['start', 'auto', 'answer', 'continue'].includes(command) ? 'real' : 'script',
+    scripts: {
+      manual: createLearningScript,
+      langchain: () => new LearningScriptModel(createLearningScript()),
+    },
+  });
+  console.log('engine/model:', selected.label);
   const agent = createLearningAgent(business, {
     configPath,
-    ...(real && ['start', 'auto', 'answer', 'continue'].includes(command)
-      ? {}
-      : { model: createLearningScript() }),
+    engine: selected.engine,
     events(event) {
       if (event.type !== 'model_delta') {
         console.error('agent:', JSON.stringify(event));

@@ -1,6 +1,6 @@
-# LangChain Agent 跟读：M1 / M2
+# LangChain Agent 跟读：M1 / M2 / M3
 
-2026-09-07。M1 已实现离线例子与执行边界，M2 已接入模型适配和受控业务循环。配置切换留在 M3；真实供应商调用尚未验证。
+2026-09-07。M1 已实现离线例子与执行边界，M2 已接入模型适配和受控业务循环。M3 已接通配置切换与 SQLite/HTTP 对照；真实供应商调用尚未验证。
 
 ## 先运行，再读代码
 
@@ -44,7 +44,7 @@ npm run langchain:basics
 - `@langchain/core@1.2.9`，用于模型基类、消息与返回类型。
 - `zod@4.5.4`，用于工具参数 schema。
 
-lockfile 中间接安装 `@langchain/langgraph@1.4.14`；项目不直接导入它，所以没有另加直接依赖。供应商集成包在 M2 实际使用时安装。`npm ls langchain @langchain/core @langchain/langgraph zod` 可以检查本地版本。
+lockfile 中间接安装 `@langchain/langgraph@1.4.14`；项目不直接导入它，所以没有另加直接依赖。M2 已安装 @langchain/openai@1.5.11。`npm ls langchain @langchain/core @langchain/langgraph zod` 可以检查本地版本。
 
 从以下安装源码入口阅读，升级后应重新验证行为：
 
@@ -90,7 +90,7 @@ createLearningAgent / createLearningRunner
 
 执行参数复用现有工具注册表、上下文策略、限制和回调。`manual.ts` 只是把绑定的模型传回原 `runTask`，未修改循环算法。旧的 `{ model }` 注入继续有效，也可以传 `{ engine }`；类型上禁止两者同时指定。三个组装入口都有注入测试。
 
-当前正式服务仍默认手写实现，没有 `config/agent-runtime.json`。M3 才通过配置切换完整学习与聊天入口。M1 不接入真实 LangChain 学习写入。
+M1 只建立执行边界；现在 M3 已通过 `config/agent-runtime.json` 切换学习与聊天入口，默认 manual。
 
 ## 自己动手的两个练习
 
@@ -101,7 +101,7 @@ M1 检查命令为 `npm run typecheck`、`npm run format:check`、`npm test` 和
 ## M2：跟读受控执行器
 
 现在可以把 `createLangChainEngine(createLangChainChatModel(loadModelConfig()))` 传给已有学习入口的 `engine` 参数。
-正常服务器入口仍默认手写实现，配置切换留给 M3；本阶段不改变 UI 契约。
+默认仍是手写实现；M3 的切换方式见下文，UI 契约保持一致。
 
 跟读顺序：
 
@@ -130,10 +130,61 @@ M1 检查命令为 `npm run typecheck`、`npm run format:check`、`npm test` 和
 验证命令：`npm test`、`npm run typecheck`、`npm run format:check`、`npm run langchain:basics`。
 真实模式：`npm run langchain:basics -- --real`，读取 `config/agent-model.json` 和其指定环境变量，只调用固定只读工具。
 缺少凭据会明确失败；不生成密钥，不回退离线模型。本次环境无凭据，真实供应商调用未执行；HTTP 契约使用受控 SSE 验证。
-M2 新增 13 项检查，完整测试 140/140 通过。两引擎持久化/HTTP 对照属于 M3。
+M2 新增 13 项检查，完整测试 140/140 通过。M3 的持久化/HTTP 对照见下文。
 
 可尝试将运行限制设为 `maxToolCalls: 1`，观察同轮第二个工具被阻止；再运行
 `tests/agent/langchain/runtime.test.ts` 中的取消场景，确认保存次数为 1 且 stateVersion 保留。
 
 官方参考：[自定义 middleware](https://docs.langchain.com/oss/javascript/langchain/middleware/custom)、
 [ChatOpenAI 集成](https://docs.langchain.com/oss/javascript/integrations/chat/openai)。具体行为以本项目锁定依赖和测试为准。
+
+## M3：从配置走到一次聊天
+
+先运行 `npm run langchain:compare`。它会建立两套独立临时 SQLite，依次发送学习、继续、追问、作答、继续，通过真实本地 HTTP 保存成果，最后关闭并删除临时数据。命令不读取你的业务数据库，也不改默认引擎配置。模型意图是固定脚本，LangChain 的 createAgent 与工具调度实际执行。
+
+输出的 `modelCalls` 包括路由、追问和学习模型轮次；`runs` 只列进入学习引擎的任务。继续展示已有题目不需要执行学习循环；提交答案的任务负责评价、保存总结和完成会话。工具列表是调用尝试，不能把重复的 submit_evaluation 当成两次保存：裁剪历史可能让脚本再次提出调用，业务幂等保证原评价不被重写。
+
+要在正常入口使用 LangChain，把 `config/agent-runtime.json` 改成：
+
+```json
+{ "engine": "langchain" }
+```
+
+```sh
+npm run agent:learning -- --auto
+npm run agent:persistent -- auto --dir var/langchain-learning
+npm run chat:serve -- --mode script --dir var/langchain-chat
+```
+
+`--runtime 路径` 可指定另一份引擎配置。它与 `--config config/agent-model.json` 是两个文件：前者选执行器，后者选供应商、模型、预算及密钥环境变量名称。只在启动时读取，不热切换；未知引擎、未知字段、文件错误都会失败，langchain 不会偷偷退回 manual。显式 `{ engine }` 或旧 `{ model }` 注入用于测试和程序调用，优先于默认配置；旧 Model 注入固定使用手写循环。
+
+真实模式分别使用 `agent:learning -- --real`、`agent:persistent -- auto --real`、`chat:serve -- --mode real`。`npm run langchain:compare -- --real` 则显式对两个引擎发起真实请求，有模型费用，仍使用临时数据库；真实文本和行动可能不同，因此只报告实际结果，不断言脚本答案或教学效果相同。本次未执行真实供应商调用。
+
+### 选一条调用链跟读
+
+以“学习 Agent”为例，按以下顺序打开文件，每次只看这一层的输入输出：
+
+1. `src/bootstrap/agent/engines/factory.ts`：读 runtime 配置，创建 `AgentEngine { name, model, run }`。真实 LangChain 的模型是 ChatOpenAI 子类；离线的是 `fixtures/agent/langchain/script.ts` 的 LearningScriptModel。后者把消息还原成已有脚本需要的数据，仅负责返回意图，没有工具执行循环。
+2. `src/bootstrap/chat/api.ts` → `src/agent/chat/runner.ts`：外部 task/request 保持原值。先调用 `engine.model` 做 CHAT_ROUTER 分类，再把同一个 engine 交给 createLearningRunner。追问用 engine.model 单次调用；不是重新开启一个允许业务写入的 Agent。
+3. `src/agent/learning/learning-task.ts`：业务确认会话、动作与工具范围，准备 TaskInput 和受控依赖。这里仍负责锁、原答案、重复提交与最终业务检查。
+4. `src/agent/engines/langchain/engine.ts`：`createAgent({ model, tools, middleware })` 得到可执行对象；`invoke({ messages }, { signal, recursionLimit, callbacks })` 等待最终状态。框架负责决定是否继续进入工具节点。业务层并不调用 LangChain API。
+5. `middleware.ts` 的 wrapModelCall 收到 request/handler，构建受预算限制的消息并交给 handler，返回 AIMessage。afterModel 建立工具依赖顺序；wrapToolCall 收到调用后等待前项，再交给注册表，返回包含成功或失败结果的 ToolMessage。
+6. `src/agent/tools/tools.ts` → `learning-tools.ts`：验证 scope、参数和引用，调用业务服务提交同步 SQLite 事务。写入后中间件刷新 facts；最后依据持久事实产生 TaskResult，再由应用服务将外部任务收尾。
+
+| 要理解的机制 | 手写入口 | LangChain 入口 | 共用部分 |
+|---|---|---|---|
+| 模型—工具循环 | runtime/runtime.ts 的 runTask | createAgent 内部图调度 | 学习动作和任务输入 |
+| 单次模型回复 | infrastructure/models/chat-model.ts | model.ts 的 asProjectModel / ChatOpenAI | ModelAction |
+| 工具调用结果 | registry.execute 后回填 | wrapToolCall 返回 ToolMessage | 工具注册表与业务服务 |
+| 上下文裁剪 | 调用 buildContext | wrapModelCall 中调用 buildContext | 事实和完整消息组预算 |
+| 完成与停止 | Runtime 限制及 finalReason | middleware 限制及 finalReason | 同一业务成功条件、取消信号 |
+
+学习 API 时先读最小例子，再读扩展点，最后按需进入安装源码：`langchain/dist/agents/ReactAgent.js` 看 createAgent 的执行对象，`nodes/ToolNode.js` 看工具节点，`@langchain/core/dist/language_models/chat_models.js` 看 invoke/stream 如何进入模型实现。不要把整个框架源码当作前置课程。
+
+### 三个可以自己做的练习
+
+1. **添加只读工具**：在 basics.ts 用 `tool` 再定义 `lookup_runtime`，schema 为 `z.object({})`，返回一句固定说明；将其加入 tools，并把脚本工具调用 name 改成 lookup_runtime、args 改成 `{}`。运行 `langchain:basics`，应看到同一 tool_call_id 的结果回填。脚本最后一句回答仍不会自行改变。
+2. **缩小预算**：复制 agent-model.json，保留 maxOutputTokens=4096，将 contextTokens 改成 5121，以 `agent:learning -- --auto --config 复制文件` 运行。配置满足最小算术要求，但几乎没有输入空间，预期 context_overflow、未保存新题。把 contextTokens 提高后再跑；不要修改用户数据库中的事实去“适配”预算。
+3. **观察失败回填**：在 basics.ts 的工具函数中 `throw new Error('练习：资料暂不可用')`，运行例子观察错误 ToolMessage；再读 `tests/agent/langchain/runtime.test.ts` 的受控工具错误场景，区分框架例子的错误文本和项目生产注册表返回的脱敏 status/reason/hint。失败进入下一轮输入，不表示写入成功。
+
+完整记录见 [LangChain 验收](../acceptance/langchain-agent-acceptance.md)。检查覆盖配置、聊天持久化、停止、重试和重启，不据此推断真实模型教学质量提高。
