@@ -104,7 +104,11 @@ M7 已交付 v0.3 服务端停止、重试与重启核对。`script` / `real` �
 LangChain M1 提供离线 API 示例：运行 `npm run langchain:basics`，观察模型提出工具调用、
 程序执行工具、结果回填以及 `streamMode=updates` 的节点更新。跟读说明见
 [LangChain Agent 学习说明](docs/learning/langchain-agent.md)。已锁定 langchain 1.5.10、
-core 1.2.9、zod 4.5.4。当前学习服务仍默认手写引擎；真实框架业务执行和配置切换在后续阶段接入。
+core 1.2.9、zod 4.5.4，以及 M2 的 @langchain/openai 1.5.11。
+M2 已实现 `createLangChainEngine(model)`，可通过已有 engine 参数注入学习服务：框架驱动循环，
+现有注册表校验和执行工具，中间件保证同轮顺序、写后刷新、上下文预算及取消限制。
+`npm run langchain:basics -- --real` 显式使用模型配置和环境凭据运行只读工具示例；默认离线。
+当前正常入口仍默认手写引擎；配置文件切换与完整聊天 API 对照属于 M3。
 
 | 目录 | 职责 |
 | --- | --- |

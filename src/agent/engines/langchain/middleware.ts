@@ -1,0 +1,308 @@
+import { createMiddleware } from 'langchain';
+import {
+  AIMessage,
+  HumanMessage,
+  SystemMessage,
+  ToolMessage,
+  type BaseMessage,
+} from '@langchain/core/messages';
+import {
+  freezeData,
+  ModelProtocolError,
+  type AgentEvent,
+  type BusinessFacts,
+  type RuntimeTaskState,
+  type TaskInput,
+  type TaskMessage,
+  type TerminationReason,
+  type ToolExecutionObservation,
+} from '../../contracts.js';
+import type { EngineDependencies } from '../contracts.js';
+import { resolveLimits, repetitionKey, waitForModel } from '../../runtime/limits.js';
+import { ContextOverflow } from '../../runtime/context.js';
+import {
+  langchainMessages,
+  modelAction,
+} from '../../../infrastructure/models/langchain/messages.js';
+
+export class EngineStop extends Error {
+  constructor(readonly reason: TerminationReason) {
+    super(reason);
+  }
+}
+
+export function createExecution(
+  input: TaskInput,
+  dependencies: EngineDependencies,
+  external: AbortSignal,
+) {
+  const limits = resolveLimits(dependencies.limits);
+  const controller = new AbortController();
+  const signal = AbortSignal.any([external, controller.signal]);
+  const descriptions = dependencies.tools.descriptions(input.scope);
+  const observations = new Map<string, ToolExecutionObservation>();
+  const seen = new Set<string>();
+  const saved = new Set<string>();
+  const repetitions = new Map<string, number>();
+  const gates = new Map<string, { previous: Promise<void>; release: () => void }>();
+  let frameworkMessages: BaseMessage[] = [new HumanMessage(input.text)];
+  let facts = input.facts;
+  let round = 0;
+  let calls = 0;
+  let stopped: TerminationReason | null = null;
+  let acceptingDeltas = false;
+  const taskDeadline = performance.now() + limits.taskTimeoutMs;
+  let modelDeadline = Infinity;
+  const timer = setTimeout(() => stop('deadline'), limits.taskTimeoutMs);
+
+  function stop(reason: TerminationReason): void {
+    stopped ??= reason;
+    controller.abort();
+  }
+  function check(): void {
+    if (external.aborted) {
+      throw new EngineStop('cancelled');
+    }
+    if (!stopped && performance.now() >= taskDeadline) {
+      stop('deadline');
+    }
+    if (!stopped && performance.now() >= modelDeadline) {
+      stop('model_timeout');
+    }
+    if (stopped) {
+      throw new EngineStop(stopped);
+    }
+  }
+  function emit(event: AgentEvent): void {
+    try {
+      dependencies.events?.(freezeData(structuredClone(event)));
+    } catch {
+      /* Observers cannot retry writes. */
+    }
+  }
+  // Framework messages remain the history source. The observation map only enriches tool DTOs
+  // and preserves completed writes if cancellation interrupts the tools node before its commit.
+  function state(reason: TerminationReason | null = null): RuntimeTaskState {
+    const messages: TaskMessage[] = [];
+    for (const message of frameworkMessages) {
+      if (HumanMessage.isInstance(message)) {
+        messages.push({ role: 'user', text: message.text });
+      } else if (AIMessage.isInstance(message)) {
+        const action = modelAction(message);
+        messages.push({ role: 'assistant', action });
+        if (action.kind === 'tools') {
+          for (const call of action.calls) {
+            const observation = observations.get(call.callId);
+            if (observation) {
+              messages.push({ role: 'tool', observation });
+            }
+          }
+        }
+      }
+    }
+    return freezeData(
+      structuredClone({
+        input,
+        round,
+        messages,
+        terminationReason: reason,
+        ...(facts ? { facts } : {}),
+      }),
+    );
+  }
+  function refresh(observation: ToolExecutionObservation): void {
+    if (observation.result.status !== 'success') {
+      return;
+    }
+    if (
+      descriptions.find((tool) => tool.name === observation.toolName)?.kind === 'write' &&
+      dependencies.refreshFacts
+    ) {
+      const updated: BusinessFacts = dependencies.refreshFacts(observation, state());
+      if (
+        updated.scope.userId !== input.scope.userId ||
+        updated.scope.sessionId !== input.scope.sessionId ||
+        !Number.isSafeInteger(updated.stateVersion) ||
+        updated.stateVersion < 0 ||
+        (facts &&
+          (updated.scope.topicId !== facts.scope.topicId ||
+            updated.stateVersion < facts.stateVersion))
+      ) {
+        throw new Error('Invalid business snapshot refresh');
+      }
+      facts = freezeData(structuredClone(updated));
+    }
+  }
+  const middleware = createMiddleware({
+    name: 'studyagent-execution',
+    async wrapModelCall(request, handler) {
+      check();
+      frameworkMessages = request.state.messages;
+      if (round >= limits.maxRounds) {
+        stop('round_limit');
+        check();
+      }
+      round += 1;
+      let context;
+      try {
+        context = dependencies.buildContext(state(), descriptions);
+      } catch (error) {
+        stop(error instanceof ContextOverflow ? 'context_overflow' : 'runtime_error');
+        throw error;
+      }
+      if (context.budget) {
+        emit({ type: 'context_built', taskId: input.taskId, round, budget: context.budget });
+      }
+      check();
+      const messages = langchainMessages(context);
+      modelDeadline = performance.now() + limits.modelTimeoutMs;
+      const modelTimer = setTimeout(() => stop('model_timeout'), limits.modelTimeoutMs);
+      acceptingDeltas = true;
+      try {
+        const response = await waitForModel(
+          Promise.resolve(
+            handler({
+              ...request,
+              messages: messages.slice(1),
+              systemMessage: new SystemMessage(context.system),
+            }),
+          ),
+          signal,
+        );
+        check();
+        if (!AIMessage.isInstance(response)) {
+          throw new ModelProtocolError('Expected model message');
+        }
+        const action = modelAction(response);
+        if (action.kind === 'tools') {
+          for (const call of action.calls) {
+            if (seen.has(call.callId)) {
+              throw new ModelProtocolError('Reused tool call ID');
+            }
+          }
+        }
+        return response;
+      } catch (error) {
+        check();
+        stop(error instanceof ModelProtocolError ? 'model_protocol_error' : 'model_error');
+        throw error;
+      } finally {
+        acceptingDeltas = false;
+        modelDeadline = Infinity;
+        clearTimeout(modelTimer);
+      }
+    },
+    afterModel(current) {
+      check();
+      frameworkMessages = current.messages;
+      const last = frameworkMessages.at(-1);
+      if (!AIMessage.isInstance(last)) {
+        throw new ModelProtocolError('Expected model message');
+      }
+      const action = modelAction(last);
+      gates.clear();
+      let previous = Promise.resolve();
+      if (action.kind === 'tools') {
+        for (const call of action.calls) {
+          let release!: () => void;
+          const completion = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          gates.set(call.callId, { previous, release });
+          previous = completion;
+          seen.add(call.callId);
+        }
+      }
+    },
+    async wrapToolCall(request) {
+      const id = request.toolCall.id ?? '';
+      const gate = gates.get(id);
+      if (!gate) {
+        throw new ModelProtocolError('Unscheduled tool');
+      }
+      await gate.previous;
+      try {
+        check();
+        if (calls >= limits.maxToolCalls) {
+          throw new EngineStop('tool_limit');
+        }
+        const call = { callId: id, name: request.toolCall.name, arguments: request.toolCall.args };
+        const key = repetitionKey(call, input.scope, facts?.stateVersion ?? 0);
+        const count = repetitions.get(key) ?? 0;
+        if (count >= limits.maxRepeatedCalls) {
+          throw new EngineStop('repeated_call');
+        }
+        repetitions.set(key, count + 1);
+        calls += 1;
+        emit({
+          type: 'tool_started',
+          taskId: input.taskId,
+          round,
+          callId: id,
+          toolName: call.name,
+        });
+        const observation = await dependencies.tools.execute(call, {
+          scope: input.scope,
+          round,
+          operationId: input.scope.requestId + ':demo:' + id,
+          signal,
+          timeoutMs: limits.toolTimeoutMs,
+        });
+        observations.set(id, observation);
+        emit({ type: 'tool_finished', taskId: input.taskId, observation });
+        if (call.name === 'save_step' && observation.result.status === 'success') {
+          const data = observation.result.data;
+          if (
+            data &&
+            typeof data === 'object' &&
+            !Array.isArray(data) &&
+            'id' in data &&
+            typeof data.id === 'string' &&
+            !saved.has(data.id)
+          ) {
+            saved.add(data.id);
+            emit({ type: 'step_saved', taskId: input.taskId, stepId: data.id });
+          }
+        }
+        refresh(observation);
+        check();
+        return new ToolMessage({
+          tool_call_id: id,
+          name: call.name,
+          content: JSON.stringify(observation.result),
+          status: observation.result.status === 'success' ? 'success' : 'error',
+        });
+      } catch (error) {
+        // Stop later gates even if the framework catches a tool error internally.
+        stop(error instanceof EngineStop ? error.reason : 'runtime_error');
+        throw error;
+      } finally {
+        gate.release();
+      }
+    },
+  });
+  return {
+    middleware,
+    signal,
+    limits,
+    state,
+    check,
+    emit,
+    delta(text: string) {
+      if (
+        acceptingDeltas &&
+        !signal.aborted &&
+        performance.now() < modelDeadline &&
+        performance.now() < taskDeadline &&
+        text
+      ) {
+        emit({ type: 'model_delta', taskId: input.taskId, round, text });
+      }
+    },
+    close() {
+      acceptingDeltas = false;
+      clearTimeout(timer);
+      controller.abort();
+    },
+  };
+}

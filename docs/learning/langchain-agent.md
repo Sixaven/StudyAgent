@@ -1,6 +1,6 @@
-# LangChain Agent 跟读：M1
+# LangChain Agent 跟读：M1 / M2
 
-2026-09-07。M1 已实现离线例子与执行边界；真实模型、业务工具桥接和配置切换留在 M2/M3。
+2026-09-07。M1 已实现离线例子与执行边界，M2 已接入模型适配和受控业务循环。配置切换留在 M3；真实供应商调用尚未验证。
 
 ## 先运行，再读代码
 
@@ -98,3 +98,42 @@ createLearningAgent / createLearningRunner
 2. 把 `args.topic` 改为数字再运行：Zod 校验失败，原工具函数不会执行，会出现错误观察。最后回答仍由脚本决定。把这个现象和手写注册表的参数验证对照阅读。
 
 M1 检查命令为 `npm run typecheck`、`npm run format:check`、`npm test` 和 `npm run langchain:basics`。学习保存与重复答案等旧行为由全套回归和新增引擎注入检查共同覆盖；真实模型连通及教学质量仍未验收。
+## M2：跟读受控执行器
+
+现在可以把 `createLangChainEngine(createLangChainChatModel(loadModelConfig()))` 传给已有学习入口的 `engine` 参数。
+正常服务器入口仍默认手写实现，配置切换留给 M3；本阶段不改变 UI 契约。
+
+跟读顺序：
+
+1. `src/infrastructure/models/langchain/model.ts`：`ChatOpenAI` 接收现有模型配置，密钥只从指定环境变量读取。
+   `asProjectModel` 将 `stream()` 的 chunks 聚合成项目单次 Model 调用结果；这个适配用于后续路由和追问，学习循环直接传框架模型给 `createAgent`。
+2. `src/infrastructure/models/langchain/messages.ts`：观察 system/user/assistant/tool 的映射，以及 `tool_call_id` 怎样把结果绑定到调用。
+   参数分片完成且有正常 finish_reason 后，才允许执行工具。脚本模型不要求供应商结束标记，生产适配器要求。
+3. `src/agent/engines/langchain/engine.ts`：`createAgent(...).invoke(...)` 承担循环，没有再写模型 while 循环。
+   回答文本不决定学习成功，`finalReason` 仍读取业务结果。
+4. `middleware.ts`：`wrapModelCall` 从框架消息生成只读投影，再调用原 context builder；裁剪只影响这次模型输入。
+   `afterModel` 按工具数组顺序预建 Promise 依赖；`wrapToolCall` 等前序完成后进入 registry，并刷新业务事实。
+   这里直接返回 `ToolMessage`，因此 schema 只是模型说明，可信字段、引用和业务规则仍由 registry 校验。
+
+`TaskResult.state` 是观测投影，框架消息是执行历史来源。工具 observation 表只保存安全结果与耗时，
+并在工具节点尚未提交就被取消时保留已完成写入的观测。模型轮数、工具次数与相同状态下的重复次数独立限制，
+`recursionLimit` 只是更宽松的图执行保险。截止时间和取消会阻止下一项工具，已提交的同步事务不会回滚。
+
+流式 API 有两个层次：最小示例的 `streamMode=updates` 展示节点更新；生产执行器通过模型 callback 实时发布
+`model_delta`，并在 registry 调用前后发布 `tool_started/tool_finished`。`step_saved` 只表示业务已保存步骤，
+`task_finished` 每次任务只发布一次。现有聊天服务仍负责把这些内部事件转换为 UI 契约。
+
+安装版本差异：`@langchain/openai` 1.5.11 的流式 `invoke` 在结束后估算 tokens，会下载 tokenizer。
+本项目在小型 `CompleteChatModel` 子类中复用 SDK 流解析、聚合完整响应，省略这段估算；预算仍使用已有保守估算。
+`withConfig` 保留该子类，保证 `bindTools` 后保护仍有效。没有额外 tokenizer 网络请求，也没有宣称得到精确供应商 token 用量。
+
+验证命令：`npm test`、`npm run typecheck`、`npm run format:check`、`npm run langchain:basics`。
+真实模式：`npm run langchain:basics -- --real`，读取 `config/agent-model.json` 和其指定环境变量，只调用固定只读工具。
+缺少凭据会明确失败；不生成密钥，不回退离线模型。本次环境无凭据，真实供应商调用未执行；HTTP 契约使用受控 SSE 验证。
+M2 新增 13 项检查，完整测试 140/140 通过。两引擎持久化/HTTP 对照属于 M3。
+
+可尝试将运行限制设为 `maxToolCalls: 1`，观察同轮第二个工具被阻止；再运行
+`tests/agent/langchain/runtime.test.ts` 中的取消场景，确认保存次数为 1 且 stateVersion 保留。
+
+官方参考：[自定义 middleware](https://docs.langchain.com/oss/javascript/langchain/middleware/custom)、
+[ChatOpenAI 集成](https://docs.langchain.com/oss/javascript/integrations/chat/openai)。具体行为以本项目锁定依赖和测试为准。

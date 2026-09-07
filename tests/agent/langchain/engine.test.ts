@@ -40,7 +40,15 @@ test('manual engine preserves runtime results, context inputs, final checks and 
     const wrapped = createScriptedModel(actions);
     const dependencies = {
       tools: createToolRegistry([createDemoTool()]),
-      buildContext: createContextBuilder(),
+      // Compare the adapter with identical estimates: runtime timings also affect
+      // serialized context size, even when elapsedMs is removed from assertions.
+      buildContext: createContextBuilder({
+        estimate: (value) =>
+          Buffer.byteLength(
+            JSON.stringify(value, (key, item: unknown) => (key === 'elapsedMs' ? 0 : item)),
+            'utf8',
+          ),
+      }),
       finalReason: () => 'incomplete' as const,
     };
     const controller = new AbortController();

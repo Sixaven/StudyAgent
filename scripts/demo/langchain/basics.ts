@@ -2,6 +2,13 @@ import { createAgent, tool } from 'langchain';
 import { AIMessage, ToolMessage } from '@langchain/core/messages';
 import { z } from 'zod';
 import { ScriptedChatModel } from '../../../tests/support/langchain/scripted-model.js';
+import { createLangChainChatModel } from '../../../src/infrastructure/models/langchain/model.js';
+import { loadModelConfig } from '../../../src/infrastructure/models/model-config.js';
+
+const real = process.argv.includes('--real');
+if (process.argv.slice(2).some((argument) => argument !== '--real')) {
+  throw new Error('Usage: npm run langchain:basics -- [--real]');
+}
 
 const lookupConcept = tool(({ topic }) => `${topic}：模型提出工具调用，程序执行后回填结果。`, {
   name: 'lookup_concept',
@@ -10,6 +17,12 @@ const lookupConcept = tool(({ topic }) => `${topic}：模型提出工具调用�
 });
 
 function exampleAgent() {
+  if (real) {
+    return createAgent({
+      model: createLangChainChatModel(loadModelConfig()),
+      tools: [lookupConcept],
+    });
+  }
   const model = new ScriptedChatModel([
     new AIMessage({
       content: '',
@@ -20,10 +33,22 @@ function exampleAgent() {
   return createAgent({ model, tools: [lookupConcept] });
 }
 
-console.log('离线脚本模型：展示 API 和执行机制，不验证模型推理能力。');
-const result = await exampleAgent().invoke({
-  messages: [{ role: 'user', content: '什么是 Agent？' }],
-});
+console.log(
+  real
+    ? '真实模型：显式访问配置的供应商，只使用固定只读工具。'
+    : '离线脚本模型：展示 API 和执行机制，不验证模型推理能力。',
+);
+const result = await exampleAgent().invoke(
+  {
+    messages: [
+      { role: 'user', content: '请先调用 lookup_concept 查询 Agent，然后依据工具结果简短解释。' },
+    ],
+  },
+  { signal: AbortSignal.timeout(90000), recursionLimit: 10 },
+);
+if (real && !result.messages.some(ToolMessage.isInstance)) {
+  throw new Error('模型未调用工具，本次不计作工具循环验证通过。');
+}
 for (const message of result.messages) {
   console.log({
     role: message.type,
@@ -36,7 +61,7 @@ for (const message of result.messages) {
 console.log('\nstreamMode=updates：观察节点更新，不是 token 流。');
 const stream = await exampleAgent().stream(
   { messages: [{ role: 'user', content: '什么是 Agent？' }] },
-  { streamMode: 'updates' },
+  { streamMode: 'updates', signal: AbortSignal.timeout(90000), recursionLimit: 10 },
 );
 for await (const update of stream) {
   console.log(Object.keys(update));
