@@ -10,7 +10,7 @@
 - 已验证：两种引擎的离线业务/API 行为；HarmonyOS API 20 模拟器与脚本模型、真实 HTTP/SSE、SQLite 的聊天联调。
 - 待完善：面向用户的资讯摘要与定时推送、后续学习推荐闭环；真实模型端到端教学质量、真机和来源外链成功打开仍待验证。
 
-本仓库只包含后端。HarmonyOS 客户端在独立 Git 工程中维护，克隆本仓库不会取得 UI 源码；本地联调工程当前位于 `D:\Harmony\Project\StudyAgent`。
+本仓库只包含后端。[HarmonyOS 客户端](https://github.com/Sixaven/studyAgent-harmony)在独立 Git 仓库中维护（当前为私有仓库，需要访问权限），克隆本仓库不会取得 UI 源码；本地联调工程当前位于 `D:\Harmony\Project\StudyAgent`。
 
 ## 开始使用
 
