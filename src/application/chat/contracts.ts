@@ -22,6 +22,27 @@ export class ChatApiError extends Error {
   }
 }
 
+/** Safe execution failures shared by adapters without exposing provider error text. */
+export class ChatExecutionError extends Error {
+  constructor(
+    readonly code:
+      | 'route_protocol_error'
+      | 'model_protocol_error'
+      | 'model_error'
+      | 'model_timeout'
+      | 'context_overflow',
+  ) {
+    super(code);
+  }
+}
+
+export type ClarificationReason =
+  | 'intent_unclear'
+  | 'missing_topic'
+  | 'topic_not_found'
+  | 'topic_ambiguous'
+  | 'action_conflict';
+
 /** Stored only after the application has validated the model's proposed intent. */
 export interface ResolvedChatAction {
   action: 'start' | 'continue' | 'submit_answer' | 'follow_up' | 'switch_topic' | 'clarify';
@@ -31,6 +52,8 @@ export interface ResolvedChatAction {
   availableMinutes: number | null;
   goal: string | null;
   defaultMinutes?: boolean;
+  clarificationReason?: ClarificationReason;
+  pendingAction?: Exclude<ResolvedChatAction['action'], 'clarify'>;
 }
 
 export interface ExternalTask {

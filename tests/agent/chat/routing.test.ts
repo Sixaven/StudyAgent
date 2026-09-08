@@ -4,6 +4,7 @@ import { routeChat } from '../../../src/agent/chat/router.js';
 import { chatFixture } from '../../support/chat-api.js';
 import { openBusinessSystem } from '../../../src/bootstrap/business.js';
 import type { LearningSnapshot } from '../../../src/agent/learning/business-port.js';
+import { ChatExecutionError } from '../../../src/application/chat/contracts.js';
 
 test('router binds trusted IDs, distinguishes answer from follow-up and rejects forged identifiers', async () => {
   const f = await chatFixture();
@@ -42,13 +43,61 @@ test('router binds trusted IDs, distinguishes answer from follow-up and rejects 
       );
     assert.equal((await route({ action: 'submit_answer' })).stepId, 'trusted-question');
     assert.equal((await route({ action: 'follow_up' })).action, 'follow_up');
-    assert.equal((await route({ action: ['submit_answer'] })).action, 'clarify');
-    assert.equal((await route({ action: 'submit_answer', stepId: 'forged' })).action, 'clarify');
-    assert.equal((await route({ action: 'continue', userId: 'other' })).action, 'clarify');
+    for (const value of [
+      { action: ['submit_answer'] },
+      { action: 'submit_answer', stepId: 'forged' },
+      { action: 'continue', userId: 'other' },
+      { action: 'start', topic: 'Agent', availableMinutes: -1 },
+      { action: 'start', topic: 12 },
+      { action: 'follow_up', goal: [] },
+      { action: 'invented' },
+      [],
+      null,
+    ]) {
+      await assert.rejects(
+        route(value),
+        (error: unknown) =>
+          error instanceof ChatExecutionError && error.code === 'route_protocol_error',
+      );
+    }
     assert.equal((await route({ action: 'submit_answer' }, null)).action, 'clarify');
+    assert.equal((await route({ action: 'start' }, null)).clarificationReason, 'missing_topic');
+    assert.equal((await route({ action: 'clarify' })).clarificationReason, 'intent_unclear');
+    for (const status of [
+      'in_progress',
+      'awaiting_answer',
+      'interrupted',
+      'failed',
+      'completed',
+    ] as const) {
+      const current = { ...question, session: { ...question.session, status } };
+      const proposed = await route({ action: 'start', topic: 'Agent' }, current);
+      assert.equal(proposed.action, status === 'completed' ? 'start' : 'clarify');
+      if (status !== 'completed') {
+        assert.equal(proposed.clarificationReason, 'action_conflict');
+        assert.equal(proposed.pendingAction, 'start');
+      }
+      assert.equal((await route({ action: 'continue' }, current)).action, 'continue');
+      assert.equal(
+        (await route({ action: 'switch_topic', topic: 'Agent' }, current)).action,
+        'switch_topic',
+      );
+      assert.equal(
+        (await route({ action: 'submit_answer' }, current)).action,
+        status === 'completed' ? 'clarify' : 'submit_answer',
+      );
+    }
     assert.equal(
-      (await route({ action: 'start', topic: 'Agent', availableMinutes: -1 }, null)).action,
-      'clarify',
+      (await route({ action: 'submit_answer' }, snapshot)).clarificationReason,
+      'action_conflict',
+    );
+    assert.equal(
+      (await route({ action: 'continue' }, null)).clarificationReason,
+      'action_conflict',
+    );
+    assert.equal(
+      (await route({ action: 'switch_topic', topic: 'Agent' }, null)).clarificationReason,
+      'action_conflict',
     );
     const start = await route({ action: 'start', topic: 'Agent' }, null);
     assert.equal(start.availableMinutes, 20);

@@ -7,6 +7,7 @@ import { createLearningRunner, type LearningAction } from '../learning/learning-
 import type { ContextOptions } from '../runtime/context.js';
 import type { ChatRun } from '../../application/chat/services/execution.js';
 import type { ChatBusiness } from './contracts.js';
+import { clarificationReply } from './contracts.js';
 import { routeChat, callChatModel } from './router.js';
 import { chatLearningBusiness } from './tools.js';
 
@@ -30,6 +31,7 @@ export function createChatRunner(
         : await routeChat(model, text, snapshot, signal, options.modelTimeoutMs, budget);
     signal.throwIfAborted();
     if (task.kind !== 'retry' && (action.action === 'start' || action.action === 'switch_topic')) {
+      const pendingAction = action.action;
       try {
         // Resolve only existing topics. Ambiguity is an ordinary clarification.
         const topic = business.learning.topics.resolve(action.topic!);
@@ -38,7 +40,12 @@ export function createChatRunner(
         if (!(error instanceof BusinessError) || !['not_found', 'conflict'].includes(error.code)) {
           throw error;
         }
-        action = { ...action, action: 'clarify' };
+        action = {
+          ...action,
+          pendingAction,
+          action: 'clarify',
+          clarificationReason: error.code === 'not_found' ? 'topic_not_found' : 'topic_ambiguous',
+        };
       }
     }
     hooks.resolved(action);
@@ -74,7 +81,7 @@ export function createChatRunner(
       hooks.saved();
     };
     if (action.action === 'clarify') {
-      saveReply('请说明想学习的已有主题，或明确要继续学习、回答当前题目、追问解释还是切换主题。');
+      saveReply(clarificationReply(action, snapshot));
       return { success: true, outcome: 'needs_clarification', runtimeReason: null };
     }
     if (action.action === 'follow_up') {

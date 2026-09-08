@@ -38,7 +38,7 @@ test('SSE sends Chinese committed messages and external final, reconnect returns
     }
     text += decoder.decode();
     assert.match(text, /event: message_saved/);
-    assert.match(text, /请说明想学习/);
+    assert.match(text, /你希望开始学习/);
     assert.match(text, /event: task_finished/);
     assert.doesNotMatch(text, /reply_delta|model_delta|tool_started/);
     const frames = text

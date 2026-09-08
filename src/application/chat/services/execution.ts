@@ -1,4 +1,5 @@
 import {
+  ChatExecutionError,
   isActiveStatus,
   type ExternalTask,
   type ResolvedChatAction,
@@ -142,11 +143,15 @@ export class ChatExecution {
     };
     let result: ChatRunResult | undefined;
     let failure = false;
+    let failureReason: string | null = null;
     try {
       hooks.progress('processing');
       result = await this.run(initial, text, sessionId, hooks, controller.signal);
-    } catch {
+    } catch (error) {
       failure = true;
+      if (error instanceof ChatExecutionError) {
+        failureReason = error.code;
+      }
     } finally {
       clearTimeout(timer);
       try {
@@ -162,7 +167,7 @@ export class ChatExecution {
         const safe = failed && !!this.recovery?.canResume(current);
         let reason: string | null = null;
         if (failed) {
-          reason = result?.runtimeReason ?? 'execution_error';
+          reason = failureReason ?? result?.runtimeReason ?? 'execution_error';
           if (controller.signal.aborted) {
             reason = 'deadline';
             if (cancelled) {
@@ -178,15 +183,30 @@ export class ChatExecution {
         } else if (failed) {
           status = 'failed';
         }
+        const nonRetryable = [
+          'route_protocol_error',
+          'model_protocol_error',
+          'context_overflow',
+        ].includes(reason ?? '');
+        const messages: Record<string, string> = {
+          route_protocol_error: '意图解析返回了无效格式，请重新发送消息。',
+          model_protocol_error: '模型返回了无效响应，请重新发送消息。',
+          model_error: '模型服务调用失败，请稍后再试。',
+          model_timeout: '模型响应超时，请稍后再试。',
+          context_overflow: '本次处理的上下文超出限制，请缩短输入或开始新的学习。',
+        };
         update({
           status,
           outcome: result?.outcome ?? null,
           runtimeReason: result?.runtimeReason ?? null,
           reason,
           error: failed
-            ? { code: 'execution_failed', message: '处理未完成，已保存的消息仍可查看。' }
+            ? {
+                code: failureReason ?? 'execution_failed',
+                message: messages[reason ?? ''] ?? '处理未完成，已保存的消息仍可查看。',
+              }
             : null,
-          canRetry: safe,
+          canRetry: safe && !nonRetryable,
         });
       } finally {
         this.active = null;

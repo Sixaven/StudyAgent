@@ -5,6 +5,13 @@ import type { ChatRecovery } from '../../../application/chat/services/lifecycle.
 export function createChatRecovery(business: AgentBusinessPort): ChatRecovery {
   return {
     canResume(task) {
+      if (
+        ['route_protocol_error', 'model_protocol_error', 'context_overflow'].includes(
+          task.reason ?? '',
+        )
+      ) {
+        return false;
+      }
       const action = task.action;
       if (!action) {
         return false;

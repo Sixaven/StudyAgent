@@ -1,5 +1,5 @@
 import { createScriptEngine } from '../../../fixtures/agent/langchain/script.js';
-import type { Model } from '../../../src/agent/contracts.js';
+import { ModelProtocolError, type Model } from '../../../src/agent/contracts.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -34,6 +34,155 @@ for (const engineName of ['manual', 'langchain'] as const) {
   function chatFixture(model: Model = createChatScript(), taskTimeoutMs = 5000) {
     return baseFixture(createScriptEngine(engineName, model), taskTimeoutMs);
   }
+  test(`${engineName}: routing failures remain failed, safe and non-retryable without a trusted action`, async () => {
+    const cases: {
+      model: Model;
+      reason: string;
+      options?: {
+        context?: { totalTokens: number; outputTokens: number };
+        modelTimeoutMs?: number;
+      };
+    }[] = [
+      {
+        model: async () => ({ kind: 'final', text: 'private invalid JSON' }),
+        reason: 'route_protocol_error',
+      },
+      {
+        model: async () => ({
+          kind: 'tools',
+          calls: [{ callId: 'forbidden', name: 'write', arguments: {} }],
+        }),
+        reason: 'route_protocol_error',
+      },
+      {
+        model: async () => {
+          throw new Error('private provider details');
+        },
+        reason: 'model_error',
+      },
+      {
+        model: async () => {
+          throw new ModelProtocolError('private protocol details');
+        },
+        reason: 'model_protocol_error',
+      },
+      {
+        model: async () => {
+          throw new Error('must not call model');
+        },
+        reason: 'context_overflow',
+        options: { context: { totalTokens: 1024, outputTokens: 512 } },
+      },
+      {
+        model: () => new Promise(() => {}),
+        reason: 'model_timeout',
+        options: { modelTimeoutMs: 10 },
+      },
+    ];
+    for (const scenario of cases) {
+      const f = await baseFixture(
+        createScriptEngine(engineName, scenario.model),
+        5000,
+        true,
+        scenario.options,
+      );
+      try {
+        const accepted = await f.post('学习 Agent');
+        const failed = await f.finished(accepted.data.task.taskId);
+        assert.equal(failed.status, 'failed');
+        assert.equal(failed.outcome, null);
+        assert.equal(failed.reason, scenario.reason);
+        assert.equal(failed.error?.code, scenario.reason);
+        assert.equal(failed.canRetry, false);
+        assert.deepEqual(
+          failed.savedMessages.map((message) => message.content),
+          ['学习 Agent'],
+        );
+        assert.equal(JSON.stringify(failed).includes('private'), false);
+        assert.equal(
+          (await control(f.base, failed.taskId, 'retry')).error.code,
+          'retry_not_allowed',
+        );
+      } finally {
+        await f.close();
+      }
+    }
+  });
+
+  test(`${engineName}: completed session can start again without changing previous facts or citations`, async () => {
+    const f = await chatFixture();
+    const system = openBusinessSystem(f.business);
+    try {
+      const first = await f.finished((await f.post('学习 Agent')).data.task.taskId);
+      const scope = { userId: 'alice', chatId: first.chatId };
+      const unit = createChatReadUnit(system);
+      const pointer = () => unit.run((work) => work.tasks.getPointer(scope));
+      const previous = pointer().currentSessionId!;
+      const completed = await f.finished(
+        (await f.post('回答：Runtime 执行工具。')).data.task.taskId,
+      );
+      assert.equal(completed.status, 'completed');
+      const facts = system.learning.context.getSession('alice', previous);
+      assert.equal(facts.session.status, 'completed');
+      const next = await f.finished((await f.post('学习 Agent')).data.task.taskId);
+      assert.equal(next.status, 'completed');
+      assert.notEqual(pointer().currentSessionId, previous);
+      const preserved = system.learning.context.getSession('alice', previous);
+      // The topic-wide state version advances when another session starts.
+      assert.deepEqual(preserved.session, facts.session);
+      assert.deepEqual(preserved.currentStep, facts.currentStep);
+      assert.deepEqual(preserved.completion, facts.completion);
+      assert.deepEqual((await f.finished(first.taskId)).savedMessages, first.savedMessages);
+      const stored = unit.run((work) => work.tasks.getTask(scope, next.taskId))!;
+      assert.equal(stored.action?.action, 'start');
+      assert.equal(stored.action?.sessionId, pointer().currentSessionId);
+    } finally {
+      await system.close();
+      await f.close();
+    }
+  });
+
+  test(`${engineName}: clarification reasons and supplied slots persist with distinct replies`, async () => {
+    let proposed: unknown = { action: 'clarify' };
+    const f = await chatFixture(async () => ({ kind: 'final', text: JSON.stringify(proposed) }));
+    const system = openBusinessSystem(f.business);
+    try {
+      for (const id of ['one', 'two']) {
+        system.learning.topics.create({ id, name: id, aliases: ['shared'], parentId: null });
+      }
+      const replies = new Set<string>();
+      for (const [action, reason] of [
+        [{ action: 'clarify' }, 'intent_unclear'],
+        [{ action: 'start', availableMinutes: 30, goal: '理解原理' }, 'missing_topic'],
+        [{ action: 'start', topic: 'missing' }, 'topic_not_found'],
+        [{ action: 'start', topic: 'shared' }, 'topic_ambiguous'],
+        [{ action: 'submit_answer' }, 'action_conflict'],
+      ] as const) {
+        proposed = action;
+        const done = await f.finished((await f.post('原始请求')).data.task.taskId);
+        assert.equal(done.status, 'completed');
+        assert.equal(done.outcome, 'needs_clarification');
+        assert.equal(done.error, null);
+        assert.equal(done.savedMessages.length, 2);
+        const reply = done.savedMessages.find((message) => message.role === 'assistant')!;
+        replies.add(reply.content);
+        const unit = createChatReadUnit(system);
+        const scope = { userId: 'alice', chatId: done.chatId };
+        const stored = unit.run((work) => work.tasks.getTask(scope, done.taskId))!;
+        assert.equal(stored.action?.clarificationReason, reason);
+        assert.equal(unit.run((work) => work.tasks.getPointer(scope)).currentSessionId, null);
+        if (reason === 'missing_topic') {
+          assert.equal(stored.action?.pendingAction, 'start');
+          assert.equal(stored.action?.availableMinutes, 30);
+          assert.equal(stored.action?.goal, '理解原理');
+        }
+      }
+      assert.equal(replies.size, 5);
+    } finally {
+      await system.close();
+      await f.close();
+    }
+  });
   test(`${engineName}: stop during routing persists request, discards late output and never advances latest`, async () => {
     const f = await chatFixture(() => new Promise(() => {}));
     try {
