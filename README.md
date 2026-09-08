@@ -40,6 +40,8 @@ npm run business:demo
 | `npm run chat:serve` | 启动聊天 API，默认只读模式 |
 | `npm run chat:acceptance` | 使用脚本模型验证 HTTP/SSE、持久化与异常恢复 |
 | `npm run db:init` | 初始化业务数据库 |
+| `npm run topics -- list` | 分页查看规范学习主题 |
+| `npm run topics -- prepare` | 按配置幂等准备规范主题 |
 | `npm run ingest` | 从白名单来源执行真实网络采集 |
 
 来源配置位于 [config/sources.json](config/sources.json)。采集通过固定工作流发现、获取和发布资料，Agent 通过受控工具查询证据。
@@ -80,7 +82,29 @@ npm run chat:serve -- --mode script --dir var/chat-api-script
 npm run chat:serve -- --mode real --config config/agent-model.json --dir var/chat-api-real
 ```
 
-默认监听 `http://127.0.0.1:3000`，使用用户 `local-user` 和数据库 `var/chat-api/studyagent.sqlite`。读取已有数据时需指定原数据目录和用户。按 Ctrl+C 停止服务并关闭数据库。
+默认监听 `http://127.0.0.1:3000`，使用用户 `local-user`，无环境覆盖时数据库为 `var/studyagent.sqlite`。读取已有数据时需指定原数据目录和用户。旧默认目录 `var/chat-api` 不会自动搬迁：已有用户应传 `--dir var/chat-api`，以免把新默认库的空记录误认为数据丢失。按 Ctrl+C 停止服务并关闭数据库。
+
+### 数据配置与规范主题准备
+
+`db:init`、`topics`、`ingest` 和 `chat:serve` 共用配置优先级：显式 `--dir` → `STUDY_DATABASE_PATH` / `STUDY_RAW_FILES_PATH` → 默认 `var/studyagent.sqlite` / `var/raw`。`--dir` 同时指定该目录下的 `studyagent.sqlite` 和 `raw`；路径相对启动命令的工作目录解析。启动诊断会显示最终绝对路径，不会自动合并或迁移不同数据库。
+
+在同一个目录准备主题、采集已有来源并启动聊天：
+
+```sh
+npm run db:init -- --dir var/study-local
+npm run topics -- prepare --dir var/study-local
+npm run topics -- list --dir var/study-local --limit 20
+npm run ingest -- once --dir var/study-local
+npm run chat:serve -- --mode real --dir var/study-local
+```
+
+主题配置见 [config/learning/topics.json](config/learning/topics.json)，首批为 Agent 与 MCP。Agent 复用原演示 ID `agent-m4-topic`，不自动合并其他同名主题。主题存在不表示教材已充分覆盖；当前采集仍以 Release/博客更新为主，基础教材与覆盖检查是后续工作，上述命令不保证每个学习问题均有证据。
+
+`topics prepare --config PATH` 校验完整配置后逐主题提交：缺失则创建、完全相同则跳过、不同则报错；只有显式 `--update` 才替换已有主题名称和别名，不改 ID、父主题或历史学习事实。名称/别名碰撞拒绝更新；删除配置条目不会删除库中主题。批处理中后续冲突不会撤销此前成功项，可修正配置后幂等重跑。可先 `topics list` 核对目标库；使用返回的 `nextAfterId` 作为 `--after ID` 读取下一页。Agent 不获得这些维护写能力。
+
+聊天路由读取最多 20 个规范主题，并按输入预算进一步限制候选大小；候选不完整时会明确提示。模型将规范名称与学习目标分开，例如 topic=MCP、goal=理解 MCP 的原理；可信代码再次调用业务 resolve 校验，未知、歧义或不在本次候选中的主题不创建会话。大目录的自动候选检索不在当前 Demo 范围内。重试沿用原动作和主题 ID，不重新路由原文。本阶段自动化验证使用脚本模型，不代表真实模型的语义识别质量已验收。
+
+### 聊天模式与接口
 
 默认 `--mode read` 只读，不需要模型凭据。`script` 使用预设路由和教学模型，并发布明确标记的本地 Agent 示例资料；HTTP、SQLite 和业务逻辑均真实。`real` 使用现有模型配置与凭据，不自动创建主题或采集资料，需要事先向选定数据库准备已有主题和已发布资料。
 

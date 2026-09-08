@@ -15,6 +15,11 @@ import { SqliteLearningStore } from '../../src/infrastructure/sqlite/learning/le
 import { SqliteTopicStore } from '../../src/infrastructure/sqlite/learning/topic-store.js';
 import { decideMastery } from '../../src/business/learning/policies/mastery-policy.js';
 import { decideReview } from '../../src/business/learning/policies/review-policy.js';
+import {
+  loadTopicCatalog,
+  parseTopicCatalog,
+  prepareTopicCatalog,
+} from '../../src/bootstrap/learning/catalog.js';
 
 const at = utcTimestamp('2026-09-05T10:00:00.000Z');
 const scope = {
@@ -816,4 +821,102 @@ test('closed storage produces a safe unavailable error', () => {
 
   f.db.close();
   assert.throws(() => f.app.context.getSession('user', session.id), errorCode('unavailable'));
+});
+
+test('topic preparation is explicit, collision-safe and preserves learning identity', () => {
+  const f = fixture();
+  try {
+    const topics = f.app.topics;
+    const session = f.start();
+    const before = f.app.context.getSession('user', session.id);
+    const original = topics.get('mcp');
+    assert.equal(topics.prepare(original), 'unchanged');
+    const changed = { ...original, name: 'MCP Protocol', aliases: ['MCP', '模型上下文协议'] };
+    assert.throws(() => topics.prepare(changed), errorCode('conflict'));
+    assert.deepEqual(topics.get('mcp'), original);
+    assert.equal(topics.prepare(changed, true), 'updated');
+    assert.equal(topics.resolve(' ｍｃｐ ').id, 'mcp');
+    assert.deepEqual(f.app.context.getSession('user', session.id), before);
+    assert.equal(
+      topics.prepare({ ...changed, aliases: [...changed.aliases].reverse() }),
+      'unchanged',
+    );
+
+    assert.equal(
+      topics.prepare({ id: 'other', name: 'Other', aliases: ['Alias'], parentId: null }),
+      'created',
+    );
+    for (const bad of [
+      { ...changed, name: 'Alias' },
+      { ...changed, aliases: ['Other'] },
+      { ...changed, aliases: ['MCP', ' mcp '] },
+      { ...changed, parentId: 'other' },
+    ]) {
+      assert.throws(() => topics.prepare(bad, true));
+      assert.deepEqual(topics.get('mcp'), changed);
+    }
+    assert.throws(() => topics.prepare({ ...changed, id: 'duplicate' }), errorCode('conflict'));
+    assert.throws(() => topics.resolve('MCP的原理'), errorCode('not_found'));
+
+    // Legacy ambiguity remains explicit; maintenance does not silently merge old topics.
+    topics.create({ id: 'legacy', name: 'Legacy', aliases: ['MCP'], parentId: null });
+    assert.throws(() => topics.resolve('MCP'), errorCode('conflict'));
+    assert.throws(() => topics.prepare(changed, true), errorCode('conflict'));
+  } finally {
+    f.db.close();
+  }
+});
+
+test('topic metadata and aliases roll back together when an alias write fails', () => {
+  const f = fixture();
+  try {
+    const original = f.app.topics.get('mcp');
+    f.db.connection.exec(`CREATE TEMP TRIGGER reject_alias BEFORE INSERT ON topic_aliases
+      WHEN NEW.alias = 'Rejected' BEGIN SELECT RAISE(ABORT, 'injected'); END;`);
+    assert.throws(() =>
+      f.app.topics.prepare({ ...original, name: 'Renamed', aliases: ['Rejected'] }, true),
+    );
+    assert.deepEqual(f.app.topics.get('mcp'), original);
+  } finally {
+    f.db.close();
+  }
+});
+
+test('topic catalog is bounded, deterministic, validates before preparing and preserves unlisted topics', () => {
+  const f = fixture();
+  try {
+    const catalog = loadTopicCatalog();
+    // Existing demo ID and metadata are intentionally compatible with the default catalog.
+    const agent = catalog.find((topic) => topic.id === 'agent-m4-topic')!;
+    assert.equal(f.app.topics.prepare(agent), 'created');
+    assert.deepEqual(prepareTopicCatalog(f.app.topics, [agent]), [
+      { id: agent.id, status: 'unchanged' },
+    ]);
+    assert.equal(f.app.topics.get('mcp').name, 'MCP');
+    const first = f.app.topics.list({ limit: 1 });
+    assert.equal(first.topics[0]!.id, 'agent-m4-topic');
+    assert.equal(first.nextAfterId, 'agent-m4-topic');
+    const second = f.app.topics.list({ afterId: first.nextAfterId!, limit: 1 });
+    assert.equal(second.topics[0]!.id, 'mcp');
+    assert.equal(second.nextAfterId, null);
+    assert.deepEqual(f.app.topics.list({ afterId: 'z' }).topics, []);
+    for (const limit of [0, 101, 1.5, NaN]) {
+      assert.throws(() => f.app.topics.list({ limit }), errorCode('invalid_input'));
+    }
+    assert.throws(() => f.app.topics.list({ afterId: '' }), errorCode('invalid_input'));
+    assert.throws(() => parseTopicCatalog([...catalog, agent]), /duplicate/i);
+    assert.throws(() => parseTopicCatalog([{ ...agent, extra: true }]), /Invalid/);
+    assert.throws(() => parseTopicCatalog([{ ...agent, parentId: agent.id }]), /Cyclic/);
+    assert.throws(() => parseTopicCatalog([agent, { ...agent, id: 'other' }]), /Ambiguous/);
+    const parent = { id: 'parent', name: 'Parent', aliases: [], parentId: null };
+    const child = { id: 'child', name: 'Child', aliases: [], parentId: 'parent' };
+    assert.deepEqual(
+      parseTopicCatalog([child, parent]).map((topic) => topic.id),
+      ['parent', 'child'],
+    );
+    prepareTopicCatalog(f.app.topics, [child, parent]);
+    assert.equal(f.app.topics.get('child').parentId, 'parent');
+  } finally {
+    f.db.close();
+  }
 });

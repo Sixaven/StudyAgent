@@ -6,6 +6,40 @@ import { requireText } from './service-support.js';
 export class TopicService {
   constructor(private readonly store: TopicStore) {}
 
+  list(input: { afterId?: string; limit?: number } = {}) {
+    const limit = input.limit ?? 20;
+
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new BusinessError('invalid_input', 'Topic limit must be 1..100');
+    }
+    if (input.afterId !== undefined) {
+      requireText(input.afterId, 'afterId');
+    }
+
+    return this.store.list(input.afterId ?? null, limit);
+  }
+
+  prepare(input: Topic, update = false) {
+    requireText(input.id, 'topicId');
+    requireText(input.name, 'name');
+
+    if (!Array.isArray(input.aliases) || typeof update !== 'boolean') {
+      throw new BusinessError('invalid_input', 'Invalid topic preparation');
+    }
+    for (const alias of input.aliases) {
+      requireText(alias, 'alias');
+    }
+
+    if (input.parentId !== null) {
+      requireText(input.parentId, 'parentId');
+      if (input.parentId === input.id) {
+        throw new BusinessError('invalid_input', 'A topic cannot be its own parent');
+      }
+    }
+
+    return this.store.prepare(input, update);
+  }
+
   get(id: string): Topic {
     requireText(id, 'topicId');
 

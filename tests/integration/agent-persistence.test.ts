@@ -52,7 +52,7 @@ test('Agent persists a question, restores in another process, settles once and r
       'steps',
       'topics',
     ]);
-    assert.deepEqual(Object.keys(port.topics), ['resolve']);
+    assert.deepEqual(Object.keys(port.topics).sort(), ['list', 'resolve']);
     const events: AgentEvent[] = [];
     const runner = createLearningRunner({
       business: port,

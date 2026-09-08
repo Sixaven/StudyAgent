@@ -8,7 +8,7 @@ import type { ContextOptions } from '../runtime/context.js';
 import type { ChatRun } from '../../application/chat/services/execution.js';
 import type { ChatBusiness } from './contracts.js';
 import { clarificationReply } from './contracts.js';
-import { routeChat, callChatModel } from './router.js';
+import { routeChat, callChatModel, routingTopics } from './router.js';
 import { chatLearningBusiness } from './tools.js';
 
 export function createChatRunner(
@@ -25,16 +25,33 @@ export function createChatRunner(
     const snapshot = targetSessionId
       ? business.learning.context.getSession(task.userId, targetSessionId)
       : null;
+    const candidates =
+      task.kind === 'retry'
+        ? null
+        : routingTopics(business.learning.topics.list({ limit: 20 }), budget);
+    let outsideCandidates = false;
     let action =
       task.kind === 'retry' && task.action
         ? task.action
-        : await routeChat(model, text, snapshot, signal, options.modelTimeoutMs, budget);
+        : await routeChat(
+            model,
+            text,
+            snapshot,
+            signal,
+            options.modelTimeoutMs,
+            budget,
+            candidates ?? undefined,
+          );
     signal.throwIfAborted();
     if (task.kind !== 'retry' && (action.action === 'start' || action.action === 'switch_topic')) {
       const pendingAction = action.action;
       try {
         // Resolve only existing topics. Ambiguity is an ordinary clarification.
         const topic = business.learning.topics.resolve(action.topic!);
+        if (!candidates?.topics.some((candidate) => candidate.id === topic.id)) {
+          outsideCandidates = true;
+          throw new BusinessError('not_found', 'Topic is outside the offered candidates');
+        }
         action = { ...action, topic: topic.id, sessionId: null, stepId: null };
       } catch (error) {
         if (!(error instanceof BusinessError) || !['not_found', 'conflict'].includes(error.code)) {
@@ -81,7 +98,25 @@ export function createChatRunner(
       hooks.saved();
     };
     if (action.action === 'clarify') {
-      saveReply(clarificationReply(action, snapshot));
+      let reply = clarificationReply(action, snapshot);
+      if (outsideCandidates) {
+        reply = '该主题不在本次提供的候选范围内，请选择本次候选或联系维护者调整主题目录。';
+      }
+      if (
+        candidates &&
+        ['missing_topic', 'topic_not_found', 'topic_ambiguous', 'intent_unclear'].includes(
+          action.clarificationReason ?? '',
+        )
+      ) {
+        const names = candidates.topics.map((topic) => topic.name).join('、');
+        reply += names
+          ? `本次可选规范主题：${names}。`
+          : '本次没有可展示的主题，请联系维护者检查主题配置或输入预算。';
+        if (candidates.truncated) {
+          reply += '这里只展示了部分候选，并非完整主题目录。';
+        }
+      }
+      saveReply(reply);
       return { success: true, outcome: 'needs_clarification', runtimeReason: null };
     }
     if (action.action === 'follow_up') {

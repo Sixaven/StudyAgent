@@ -1,0 +1,9 @@
+[
+  { "id": "agent-m4-topic", "name": "Agent", "aliases": [], "parentId": null },
+  {
+    "id": "mcp",
+    "name": "MCP",
+    "aliases": ["Model Context Protocol", "模型上下文协议"],
+    "parentId": null
+  }
+]

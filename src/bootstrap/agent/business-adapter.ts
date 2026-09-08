@@ -7,7 +7,10 @@ export function createAgentBusiness(
 ): AgentBusinessPort {
   const { learning, knowledge } = system;
   return {
-    topics: { resolve: learning.topics.resolve.bind(learning.topics) },
+    topics: {
+      resolve: learning.topics.resolve.bind(learning.topics),
+      list: learning.topics.list.bind(learning.topics),
+    },
     sessions: {
       start: learning.sessions.start.bind(learning.sessions),
       resume: learning.sessions.resume.bind(learning.sessions),

@@ -7,6 +7,7 @@ import { SqliteDatabase } from '../../src/infrastructure/sqlite/connection/datab
 import { migrate } from '../../src/infrastructure/sqlite/connection/migrations.js';
 import { loadConfig } from '../../src/bootstrap/config.js';
 import { utcTimestamp } from '../../src/business/shared/contracts.js';
+import { spawnSync } from 'node:child_process';
 
 test('configuration and canonical UTC boundaries', () => {
   assert.equal(
@@ -36,6 +37,67 @@ test('configuration and canonical UTC boundaries', () => {
 
   for (const value of ['bad', '2026-02-30T00:00:00.000Z', '2026-09-05']) {
     assert.throws(() => utcTimestamp(value));
+  }
+});
+
+test('operations share defaults, environment paths and explicit directory precedence', () => {
+  const cwd = resolve('configuration-test');
+  const env = {
+    STUDY_DATABASE_PATH: 'custom/data.sqlite',
+    STUDY_RAW_FILES_PATH: 'custom/archive',
+    STUDY_SQLITE_BUSY_TIMEOUT_MS: '1234',
+  };
+  const fromEnvironment = loadConfig(env, cwd);
+  assert.equal(fromEnvironment.databasePath, resolve(cwd, 'custom/data.sqlite'));
+  assert.equal(fromEnvironment.rawFilesPath, resolve(cwd, 'custom/archive'));
+  const explicit = loadConfig(env, cwd, 'shared');
+  assert.equal(explicit.databasePath, resolve(cwd, 'shared/studyagent.sqlite'));
+  assert.equal(explicit.rawFilesPath, resolve(cwd, 'shared/raw'));
+  assert.equal(explicit.sqliteBusyTimeoutMs, 1234);
+  assert.deepEqual(loadConfig({}, cwd, undefined), loadConfig({}, cwd));
+  assert.equal(loadConfig({}, cwd).rawFilesPath, resolve(cwd, 'var/raw'));
+  assert.throws(() => loadConfig(env, cwd, ''), /directory/);
+  assert.throws(() => loadConfig(env, cwd, '  '), /directory/);
+});
+
+test('database, topic and ingestion CLI entries honor the same explicit directory', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'studyagent-config-cli-'));
+  const command = (file: string, args: string[]) => {
+    const result = spawnSync(
+      process.execPath,
+      [`dist/scripts/operations/${file}.js`, ...args, '--dir', folder],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, STUDY_DATABASE_PATH: join(folder, 'must-not-use.sqlite') },
+      },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /Database:/);
+    assert.ok(result.stderr.includes(join(folder, 'studyagent.sqlite')));
+    return JSON.parse(result.stdout);
+  };
+  try {
+    command('db-init', []);
+    const prepared = command('learning/topics', ['prepare']);
+    assert.deepEqual(
+      prepared.map((item: { status: string }) => item.status),
+      ['created', 'created'],
+    );
+    assert.deepEqual(
+      command('learning/topics', ['prepare']).map((item: { status: string }) => item.status),
+      ['unchanged', 'unchanged'],
+    );
+    const page = command('learning/topics', ['list', '--limit', '1']);
+    assert.equal(page.topics[0].id, 'agent-m4-topic');
+    assert.equal(
+      command('learning/topics', ['list', '--after', page.nextAfterId]).topics[0].id,
+      'mcp',
+    );
+    // Status reads existing records only; no remote requests or model calls.
+    const status = command('ingest', ['status', '--run', 'nonexistent']);
+    assert.deepEqual(status.items, []);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });
 

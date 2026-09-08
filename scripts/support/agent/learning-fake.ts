@@ -61,6 +61,11 @@ export function createLearningFake(): AgentBusinessPort {
   }
   const port: AgentBusinessPort = {
     topics: {
+      list(input = {}) {
+        const topic = { id: 'agent', name: 'Agent', aliases: ['智能体'], parentId: null };
+        const topics = !input.afterId || input.afterId < topic.id ? [topic] : [];
+        return { topics, nextAfterId: null };
+      },
       resolve(value) {
         if (!['agent', 'Agent', '智能体'].includes(value)) {
           throw new BusinessError('not_found', 'Unknown demo topic');

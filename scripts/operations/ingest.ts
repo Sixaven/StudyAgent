@@ -17,7 +17,7 @@ try {
     const value = args.shift();
 
     if (
-      !['--source', '--item', '--config', '--run'].includes(key) ||
+      !['--source', '--item', '--config', '--run', '--dir'].includes(key) ||
       !value ||
       value.startsWith('--') ||
       flags[key]
@@ -40,7 +40,9 @@ try {
     throw new Error('usage');
   }
 
-  const app = createIngestion(loadConfig(), loadSources(flags['--config']));
+  const config = loadConfig(process.env, process.cwd(), flags['--dir']);
+  console.error(`Database: ${config.databasePath}; raw files: ${config.rawFilesPath}`);
+  const app = createIngestion(config, loadSources(flags['--config']));
   const controller = new AbortController();
 
   try {
@@ -115,7 +117,7 @@ try {
     JSON.stringify({
       error:
         error instanceof Error && error.message === 'usage'
-          ? 'Usage: ingest [once|schedule|retry|status] [--source ID] [--item ID] [--config PATH] [--run ID]'
+          ? 'Usage: ingest [once|schedule|retry|status] [--source ID] [--item ID] [--config PATH] [--run ID] [--dir PATH]'
           : safeReason(error),
     }),
   );
