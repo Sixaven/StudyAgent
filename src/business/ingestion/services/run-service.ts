@@ -26,7 +26,9 @@ export class IngestionRunService {
 
   constructor(
     readonly sources: readonly SourceConfig[],
-    private readonly adapters: Readonly<Record<'github' | 'feed', SourceAdapter>>,
+    private readonly adapters: Readonly<
+      Record<'github' | 'feed', SourceAdapter> & { documents?: SourceAdapter }
+    >,
     private readonly store: IngestionStore,
     private readonly pipeline: IngestionPipeline,
     private readonly clock: Clock,
@@ -129,6 +131,9 @@ export class IngestionRunService {
       }
 
       const adapter = this.adapters[source.kind];
+      if (!adapter) {
+        throw new IngestionError('unsupported_source_kind');
+      }
       let queue = [...this.store.queue(source.id, options.itemKey)].filter(
         (item) => options.itemKey !== undefined || options.retryFailed || item.status === 'pending',
       );

@@ -1,0 +1,18 @@
+[
+  {
+    "topicId": "agent-m4-topic",
+    "materials": [{ "sourceId": "langchain-foundations", "stableId": "agents" }],
+    "questions": [
+      { "id": "agent-loop", "query": "Agent model tools loop", "requiredPoints": ["模型选择工具并接收执行结果", "循环具有结束条件，而不是一次文本生成"] },
+      { "id": "agent-context", "query": "Agent model tools loop harness", "requiredPoints": ["模型与周边执行组织的区别", "上下文、提示和工具如何支持执行"] }
+    ]
+  },
+  {
+    "topicId": "mcp",
+    "materials": [{ "sourceId": "mcp-foundations", "stableId": "architecture" }],
+    "questions": [
+      { "id": "mcp-participants", "query": "MCP host client server", "requiredPoints": ["host、client、server 的职责", "client 与 server 的连接关系"] },
+      { "id": "mcp-primitives", "query": "MCP primitives", "requiredPoints": ["tools、resources、prompts 的用途差异", "客户端如何发现能力并调用工具"] }
+    ]
+  }
+]

@@ -146,6 +146,7 @@ export function openBusinessSystem(
           sources.filter((source) => source.enabled).map((source) => source.id),
         ),
         history: {
+          getCurrentVersion: store.getCurrentVersion.bind(store),
           getVersion: store.getVersion.bind(store),
           getChunks: store.getChunks.bind(store),
         },

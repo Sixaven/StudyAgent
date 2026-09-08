@@ -188,6 +188,47 @@ SQLite 和本地 HTTP 服务中对照聊天及学习结果。`--real` 显式访�
 
 业务服务依赖领域类型与 ports，基础设施提供具体实现。Agent 只获得受控学习与查询能力；掌握度和复习安排由业务规则结算，模型不直接写入长期学习状态。
 
+## 基础教材准备与覆盖检查
+
+主题目录、资料采集和聊天共用同一数据目录。示例命令中的 `var/learning` 是显式选择的目录，
+不会自动迁移已有 `var/chat-api` 或联调库；使用旧库时把每条命令的目录统一换成原路径。
+
+```sh
+npm run build
+node dist/scripts/operations/learning/topics.js prepare --dir var/learning
+node dist/scripts/operations/ingest.js once --dir var/learning --source langchain-foundations
+node dist/scripts/operations/ingest.js once --dir var/learning --source mcp-foundations
+node dist/scripts/operations/learning/coverage.js --dir var/learning
+node dist/scripts/operations/chat-server.js --dir var/learning --mode real
+```
+
+采集命令访问官方网络，real 聊天要求模型密钥。两个新来源是人工维护的明确页面清单：
+[LangChain Agents](https://docs.langchain.com/oss/python/langchain/agents) 和
+[MCP Architecture overview](https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture)。
+`config/sources.json` 使用它们的 Markdown 地址以获取正文，不递归爬站；页面重定向默认拒绝，
+URL 变化需维护者更新清单。MCP 来源固定文档版本，升级版本同样需要显式更新 URL；保留 stableId
+可继续同一资料版本链。没有发布日期时保存 null，重新采集内容不变不新建版本，旧引用不改绑。
+
+`config/learning/coverage.json` 将规范主题、预期来源和诊断查询对应起来。
+`npm run learning:coverage` 使用统一默认配置，只做本地读取检查，不调用模型或隐式采集。
+首次打开仍会执行必要数据库初始化/迁移。输出分别标明主题缺失、教材未发布、无匹配、
+存储不可用、命中其他教材，以及预期教材有证据但待内容复核；存在技术缺口时退出码为 1。
+每题列出核心要点、证据正文、版本及切块位置，必须逐项复核，退出码 0 **不代表教学充分**。
+诊断查询经过选词，仅覆盖两个主题的基础概念，不保证任意自然语言问题都能获得足够证据。
+
+验收入口提供三个明确模式，均使用隔离数据库：
+
+```sh
+npm run learning:materials
+node dist/scripts/acceptance/learning/materials.js --mode sources
+node dist/scripts/acceptance/learning/materials.js --mode live
+```
+
+默认离线固定响应；sources 使用真实官方资料和脚本模型验证 HTTP 保存/引用/重启，不验证模型质量；
+live 才调用真实模型，可能产生费用，支持 `--config` / `--runtime`，缺少密钥直接报错。
+联网模式会打印并保留临时数据库目录用于复核，失败也保留；不会修改现有运行库。
+当前开发环境未配置模型密钥，真实模型教学验收仍待执行。
+
 ## 开发检查
 
 开发约定见 [AGENTS.md](AGENTS.md)。

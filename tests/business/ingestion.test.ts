@@ -102,7 +102,7 @@ function temporary() {
 }
 
 test('source configuration and HTTP boundaries reject scope escape and private addresses', async () => {
-  assert.equal(sources.length, 3);
+  assert.equal(sources.filter((source) => source.kind !== 'documents').length, 3);
   assert.throws(() => sourceRegistry([mcp, mcp]));
   assert.throws(() =>
     sourceRegistry([

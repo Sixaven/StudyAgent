@@ -1,5 +1,21 @@
 [
   {"id":"mcp-typescript","name":"MCP TypeScript SDK","kind":"github","entryUrl":"https://api.github.com/repos/modelcontextprotocol/typescript-sdk/releases","articlePattern":"^https://github\\.com/modelcontextprotocol/typescript-sdk/releases/tag/[^?#]+$","sourceType":"official_release","publisher":"Model Context Protocol","trust":"official","tags":["MCP","Agent"],"keywords":[],"enabled":true,"intervalMs":21600000},
   {"id":"openai-agents-python","name":"OpenAI Agents Python","kind":"github","entryUrl":"https://api.github.com/repos/openai/openai-agents-python/releases","articlePattern":"^https://github\\.com/openai/openai-agents-python/releases/tag/[^?#]+$","sourceType":"official_release","publisher":"OpenAI","trust":"official","tags":["Agent"],"keywords":[],"enabled":true,"intervalMs":21600000},
-  {"id":"huggingface-blog","name":"Hugging Face Blog","kind":"feed","entryUrl":"https://huggingface.co/blog/feed.xml","articlePattern":"^https://huggingface\\.co/blog/[a-zA-Z0-9_-]+$","sourceType":"official_blog","publisher":"Hugging Face","trust":"official","tags":["AI engineering"],"keywords":["agent","tool calling","MCP","inference","RAG","AI coding","retrieval","推理","智能体"],"enabled":true,"intervalMs":86400000}
+  {"id":"huggingface-blog","name":"Hugging Face Blog","kind":"feed","entryUrl":"https://huggingface.co/blog/feed.xml","articlePattern":"^https://huggingface\\.co/blog/[a-zA-Z0-9_-]+$","sourceType":"official_blog","publisher":"Hugging Face","trust":"official","tags":["AI engineering"],"keywords":["agent","tool calling","MCP","inference","RAG","AI coding","retrieval","推理","智能体"],"enabled":true,"intervalMs":86400000},
+  {
+    "id": "langchain-foundations", "name": "LangChain Agent foundations", "kind": "documents",
+    "entryUrl": "https://docs.langchain.com/oss/python/langchain/agents.md",
+    "articlePattern": "^https://docs\\.langchain\\.com/oss/python/langchain/agents\\.md$",
+    "sourceType": "official_documentation", "publisher": "LangChain", "trust": "official",
+    "tags": ["Agent", "foundations"], "keywords": [], "enabled": true, "intervalMs": 86400000,
+    "pages": [{"stableId": "agents", "title": "Agents - Docs by LangChain", "url": "https://docs.langchain.com/oss/python/langchain/agents.md"}]
+  },
+  {
+    "id": "mcp-foundations", "name": "MCP architecture foundations", "kind": "documents",
+    "entryUrl": "https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture.md",
+    "articlePattern": "^https://modelcontextprotocol\\.io/docs/2026-07-28/learn/architecture\\.md$",
+    "sourceType": "official_documentation", "publisher": "Model Context Protocol", "trust": "official",
+    "tags": ["MCP", "foundations"], "keywords": [], "enabled": true, "intervalMs": 86400000,
+    "pages": [{"stableId": "architecture", "title": "Architecture overview - Model Context Protocol", "url": "https://modelcontextprotocol.io/docs/2026-07-28/learn/architecture.md"}]
+  }
 ]

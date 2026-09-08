@@ -3,7 +3,8 @@ import type { SourceType } from '../../knowledge/domain/models.js';
 export interface SourceConfig {
   readonly id: string;
   readonly name: string;
-  readonly kind: 'github' | 'feed';
+  readonly kind: 'github' | 'feed' | 'documents';
+  readonly pages?: readonly DocumentPage[];
   readonly entryUrl: string;
   readonly articlePattern: string;
   readonly sourceType: SourceType;
@@ -13,6 +14,12 @@ export interface SourceConfig {
   readonly keywords: readonly string[];
   readonly enabled: boolean;
   readonly intervalMs: number;
+}
+
+export interface DocumentPage {
+  readonly stableId: string;
+  readonly title: string;
+  readonly url: string;
 }
 
 export interface Candidate {

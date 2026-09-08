@@ -61,6 +61,8 @@ export class SqliteIngestionStore implements IngestionStore {
   ): void {
     this.database.transaction(() => {
       for (const candidate of candidates) {
+        // Rediscovery deliberately requeues stable pages. Publication compares content
+        // hashes, so unchanged documents do not create another knowledge version.
         this.writeItem(runId, sourceId, {
           key: candidate.stableId,
           candidate,

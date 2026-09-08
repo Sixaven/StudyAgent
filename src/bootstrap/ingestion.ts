@@ -13,6 +13,7 @@ import { LocalArchive } from '../infrastructure/raw-files/local-archive.js';
 import { PublishService } from '../business/knowledge/services/publish-service.js';
 import { SafeHttpClient, type HttpClient } from '../infrastructure/sources/http-client.js';
 import { FeedAdapter } from '../infrastructure/sources/feed-adapter.js';
+import { DocumentPageAdapter } from '../infrastructure/sources/documents/page-adapter.js';
 import { GithubReleaseAdapter } from '../infrastructure/sources/github-release-adapter.js';
 import { ArticleContentParser } from '../infrastructure/sources/content-parser.js';
 import type { AppConfig } from './config.js';
@@ -61,6 +62,7 @@ export function createIngestion(
       {
         github: new GithubReleaseAdapter(http),
         feed: new FeedAdapter(http),
+        documents: new DocumentPageAdapter(http),
       },
       store,
       pipeline,
