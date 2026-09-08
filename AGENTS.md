@@ -12,12 +12,17 @@ StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。�
   - `ingestion/`：白名单来源、增量发现、采集流水线、质量校验和有限重试。
   - `shared/`：时钟、标识、UTC 时间及业务错误等最小共用契约。
 - `src/agent/`：模型—工具循环、上下文组织、受控工具和学习动作编排。
+  - `runtime/`：手写执行循环、上下文预算与运行限制。
+  - `engines/`：统一 AgentEngine 契约及 manual、langchain 两种执行器。
+  - `chat/`：自然语言路由、独立追问及重试恢复策略。
 - `src/application/chat/`：面向聊天客户端的应用契约与服务编排。
 - `src/infrastructure/`：业务和应用接口的具体技术实现。
   - `sqlite/connection/`：数据库连接、事务与迁移执行；`sqlite/schema/` 保存有序迁移定义。
   - `sqlite/learning/`、`sqlite/knowledge/`、`sqlite/ingestion/`：分别实现学习存储、资料与全文检索、采集记录存储。
   - `sources/`：HTTP、RSS/Atom、GitHub Release 与正文解析。
   - `raw-files/`：原始响应归档；`scheduling/`：单体定时采集。
+  - `models/`：手写与 LangChain 模型适配；`http/chat/`：聊天 HTTP/SSE 适配。
+  - `sqlite/chat-api/`：持久请求索引和外部任务记录。
 - `src/bootstrap/`：读取配置、创建具体实现、注入业务服务并管理关闭顺序。
 
 业务模块内部按职责分组：`domain/` 定义对象与状态，`policies/` 定义确定性规则，`services/` 编排业务操作，`ports/` 定义存储或外部能力接口。知识模块另有 `processing/`（规范化、切块）与 `retrieval/`（查询规则、别名、证据组装）。学习服务细分 `services/session/` 与 `services/settlement/`；模块根目录的 `index.ts` 作为公开出口。
@@ -31,17 +36,24 @@ StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。�
 - 采集通过 KnowledgePublishPort 发布，查询通过 KnowledgeQueryPort 返回 Evidence；Agent 只能获得受控能力，不能获得整个管理入口。
 - 资料版本、切块与全文索引完整发布后才切换默认版本；历史学习引用绑定原版本快照，不随当前版本变化改绑。
 - 查询的 found、no_evidence 与 unavailable 含义不同；存储或索引故障不能当作无匹配结果。
+- manual 与 langchain 共用业务能力和 UI 契约。LangChain 类型限定在引擎、模型适配及组装处；框架不接管学习事实、业务事务或外部请求/任务记录。
+- `config/agent-runtime.json` 在启动时选择引擎，默认 manual；配置错误直接报错，不静默回退或运行中热切换。脚本/真实模型模式与引擎选择分开。
+- 聊天接受时用户消息、请求索引与外部任务同事务保存；模型执行在提交后开始。停止等待执行收尾，重试复用原消息与已保存成果，服务重启只核对遗留任务，不自动重放模型调用。
 - 正常集成入口由外层统一拥有数据库关闭权；停止接收请求后取消并等待采集结束，再释放连接。
 
 ### 配置、脚本与文档
 
 - `config/sources.json` 保存来源白名单；`fixtures/knowledge/` 保存固定资料和查询样例。
+- `config/agent-model.json` 保存模型参数及密钥环境变量名，密钥仅从环境读取；`config/agent-runtime.json` 保存执行器选择。
 - `scripts/demo/` 是学习、知识与整体业务演示；`scripts/operations/` 是数据库初始化和采集命令；`scripts/acceptance/` 是真实采集验收入口。
 - `tests/foundation/` 检查基础设施和类型契约，`tests/business/` 检查各模块，`tests/integration/` 检查跨模块闭环，`tests/support/` 保存检查辅助代码。
 - `var/` 是运行数据目录，`dist/` 是编译产物，`node_modules/` 是依赖目录；均不属于手工维护的源码。
 - 项目说明、目录导航和运行方式见 `README.md`。修改前核对相关源码、公开契约和检查用例，确保说明与实际行为一致。
+- `docs/` 默认被 Git 忽略，部分学习和验收文档已单独跟踪；新增 README 链接前确认目标随仓库提交。HarmonyOS UI 是独立 Git 工程，不包含在本仓库的提交中。
 
 常用命令：`npm run typecheck` 检查类型，`npm test` 构建并执行自动化检查，`npm run business:demo` 运行离线业务闭环。`npm run business:acceptance` 和采集命令涉及真实网络，不作为纯目录或格式调整的默认检查。
+
+`npm run chat:serve` 默认启动只读 API；`-- --mode script` 使用脚本模型，`-- --mode real` 使用真实模型。`npm run langchain:basics` 演示框架 API，`npm run langchain:compare` 离线对照两种引擎；`-- --real` 显式调用真实模型。脚本模型检查不代表真实教学质量验收。
 
 ## 代码风格
 

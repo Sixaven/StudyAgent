@@ -1,8 +1,16 @@
 # StudyAgent
 
-面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo 后端。通过手写 Single Agent 的模型—工具循环，结合可信资料检索、学习评价和复习安排，探索可恢复、可追溯的学习交互。
+面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo 后端。通过手写与 LangChain 两种 Single Agent 执行方式，结合可信资料检索、学习评价和复习安排，学习模型—工具循环、上下文管理与可恢复的学习交互。
 
-后端使用 Node.js、TypeScript 和 SQLite，包含资料采集、全文检索、学习与聊天记录持久化、Agent 执行和聊天查询 API。HarmonyOS 原生 UI 位于独立工程。
+后端使用 Node.js、TypeScript 和 SQLite，包含资料采集、全文检索、学习与聊天记录持久化、Agent 执行，以及支持发送、停止、重试和恢复的 HTTP/SSE 聊天 API。HarmonyOS 原生 UI 位于独立工程，通过 API 连接后端。
+
+## 项目范围
+
+- 已实现：白名单资料采集与证据检索、学习与评价结算、聊天持久化，以及 manual / langchain 引擎切换和离线对照。
+- 已验证：两种引擎的离线业务/API 行为；HarmonyOS API 20 模拟器与脚本模型、真实 HTTP/SSE、SQLite 的聊天联调。
+- 待完善：面向用户的资讯摘要与定时推送、后续学习推荐闭环；真实模型端到端教学质量、真机和来源外链成功打开仍待验证。
+
+本仓库只包含后端。HarmonyOS 客户端在独立 Git 工程中维护，克隆本仓库不会取得 UI 源码；本地联调工程当前位于 `D:\Harmony\Project\StudyAgent`。
 
 ## 开始使用
 
@@ -27,6 +35,10 @@ npm run business:demo
 | `npm run agent:demo` | 观察模型—工具循环、执行限制和取消 |
 | `npm run agent:learning` | 使用脚本模型进行内存学习交互 |
 | `npm run agent:persistent` | 使用脚本模型和真实 SQLite 演示持久化学习 |
+| `npm run langchain:basics` | 离线观察 LangChain 工具调用与节点更新 |
+| `npm run langchain:compare` | 在独立临时数据库中对照 manual / langchain 聊天行为 |
+| `npm run chat:serve` | 启动聊天 API，默认只读模式 |
+| `npm run chat:acceptance` | 使用脚本模型验证 HTTP/SSE、持久化与异常恢复 |
 | `npm run db:init` | 初始化业务数据库 |
 | `npm run ingest` | 从白名单来源执行真实网络采集 |
 
@@ -91,27 +103,49 @@ SSE 首帧是 `task_snapshot`，随后可收到 `task_progress`、`message_saved
 
 脚本模式可依次发送 `学习 Agent`、`追问：Runtime 是什么？`、`继续`、`回答：Runtime 执行工具。`。追问保留待答题，继续可复用原题；评价与原输入关联，默认学习时长为 20 分钟并保存说明。脚本评价仅用于联调，不代表真实教学质量。
 
-M7 已交付 v0.3 服务端停止、重试与重启核对。`script` / `real` 另开放 `POST /api/v1/tasks/{taskId}/stop` 和 `/retry`，正文均为 `{ "requestId": "新的 UUID" }`，data 直接是 TaskSnapshot。停止活跃任务返回 202/stopping，执行退出并按业务规则中断后才返回终态；停止已结束任务返回 200，不改写终态。每次控制操作都可通过原 requestId 查询或幂等重发。
+服务端已支持停止、重试与重启核对。`script` / `real` 另开放 `POST /api/v1/tasks/{taskId}/stop` 和 `/retry`，正文均为 `{ "requestId": "新的 UUID" }`，data 直接是 TaskSnapshot。停止活跃任务返回 202/stopping，执行退出并按业务规则中断后才返回终态；停止已结束任务返回 200，不改写终态。每次控制操作都可通过原 requestId 查询或幂等重发。
 
 重试只接受最近一次已接受发送/重试的 failed/cancelled 任务，且须 canRetry=true、没有活跃任务或直接后继。它复用原用户消息、确认过的动作和原题；已保存评价不再评价，下一题已保存则展示，否则继续生成。一个原任务只有一个直接重试后继；同 ID 重发返回 200/原后继，另一个 ID 返回 409/retry_not_allowed 与 details.existingTaskId。接受新消息/重试会持久撤销旧任务资格并递增 revision，GET 和停止不会改变 latestTask。
 
 同一个数据库只运行一个聊天服务进程。启动先将遗留 running/stopping 核对为 failed/server_restarted，按已保存成果设置 canRetry，再开放请求；不自动重放模型或业务写入。未完成路由、目标会话缺失，以及开始会话时尚未确认会话标识的任务 canRetry=false；保留原消息，由用户明确发起下一步。Ctrl+C 先停止接受、取消并等待执行收尾，再释放 HTTP/SSE 和数据库；CLI 最多等待 10 秒，超时退出留下记录供下次核对。
 
-运行 `npm run chat:acceptance` 验证真实本地 HTTP/SSE、停止重试、部分成果及子进程强制退出恢复，使用脚本模型和临时数据库。`npm run chat:acceptance -- --real` 显式调用配置的真实模型，使用临时模拟资料做回复冒烟；缺少凭据报告未执行并返回退出码 2。故障注入仍由脚本模式验证。真实模型端到端效果和 HarmonyOS 设备联调尚未验收。
+运行 `npm run chat:acceptance` 验证真实本地 HTTP/SSE、停止重试、部分成果及子进程强制退出恢复，使用脚本模型和临时数据库。`npm run chat:acceptance -- --real` 显式调用配置的真实模型，使用临时模拟资料做回复冒烟；缺少凭据报告未执行并返回退出码 2。故障注入仍由脚本模式验证。HarmonyOS API 20 模拟器已完成脚本模型与真实服务端的聊天、停止、重试和恢复联调；真实模型端到端教学质量与真机验证仍待验收。此处 chat:acceptance 的 --real 冒烟沿用手写模型链路；LangChain 真实链路使用下述 langchain:compare -- --real。
+
+## Agent 执行器
+
+两种执行器共用学习业务、受控工具和聊天 API：
+
+| 引擎 | 用途 |
+| --- | --- |
+| manual（默认） | 手写模型—工具循环，便于跟读每轮上下文、工具结果与终止条件 |
+| langchain | 使用 LangChain createAgent 驱动循环，通过中间件保留工具校验、串行执行、写后刷新、上下文预算和取消限制 |
+
+[config/agent-runtime.json](config/agent-runtime.json) 在启动时选择执行器：
+
+```json
+{ "engine": "manual" }
+```
+
+将 `engine` 改为 `langchain` 后重启生效；聊天服务和学习演示支持通过 `--runtime` 指定另一份配置。
+引擎选择与 `script` / `real` 模式独立，配置错误直接报错，不自动回退；`read` 模式不创建模型。
+最小 `agent:demo` 保留手写循环演示定位。
+
+```sh
+npm run langchain:basics
+npm run langchain:compare
+npm run langchain:compare -- --real
+```
+
+前两条默认离线。`basics` 展示工具调用、结果回填与节点 updates；`compare` 在两套独立临时
+SQLite 和本地 HTTP 服务中对照聊天及学习结果。`--real` 显式访问配置的真实模型，要求环境凭据，
+可能产生模型费用；真实输出不要求逐字或轮次数一致。
+
+学习材料见 [LangChain Agent 学习说明](docs/learning/langchain-agent.md)，离线检查结果见
+[双引擎验收记录](docs/acceptance/langchain-agent-acceptance.md)。后者记录 2026-09-07 的
+167 项自动化检查通过，真实供应商调用未执行。
+依赖版本由 `package-lock.json` 锁定。
 
 ## 代码导航
-
-LangChain M1 提供离线 API 示例：运行 `npm run langchain:basics`，观察模型提出工具调用、
-程序执行工具、结果回填以及 `streamMode=updates` 的节点更新。跟读说明见
-[LangChain Agent 学习说明](docs/learning/langchain-agent.md)。已锁定 langchain 1.5.10、
-core 1.2.9、zod 4.5.4，以及 M2 的 @langchain/openai 1.5.11。
-M2 已实现 `createLangChainEngine(model)`，可通过已有 engine 参数注入学习服务：框架驱动循环，
-现有注册表校验和执行工具，中间件保证同轮顺序、写后刷新、上下文预算及取消限制。
-`npm run langchain:basics -- --real` 显式使用模型配置和环境凭据运行只读工具示例；默认离线。
-M3 已接通配置切换：`config/agent-runtime.json` 默认 `{"engine":"manual"}`，改为 `{"engine":"langchain"}` 后重启生效；`--runtime 路径` 可指定另一份配置。
-`chat:serve -- --mode script/real`、`agent:learning` 和 `agent:persistent` 使用所选引擎；read 模式不创建模型。
-运行 `npm run langchain:compare` 在两套临时 SQLite 中对照完整聊天，默认离线；`--real` 显式访问真实模型。
-配置错误不会回退，UI 契约保持一致。[M3 验收记录](docs/acceptance/langchain-agent-acceptance.md) 区分离线通过与尚未验收的真实模型效果。
 
 | 目录 | 职责 |
 | --- | --- |
