@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { routeChat, routingTopics } from '../../../src/agent/chat/router.js';
+import { routeChat, routingTopics } from '../../../src/agent/chat/routing/router.js';
 import { chatFixture } from '../../support/chat-api.js';
 import { openBusinessSystem } from '../../../src/bootstrap/business.js';
 import type { LearningSnapshot } from '../../../src/agent/learning/business-port.js';
 import { ChatExecutionError } from '../../../src/application/chat/contracts.js';
 import { createChatScript } from '../../../fixtures/agent/chat-script.js';
-import { createChatReadUnit } from '../../../src/bootstrap/chat/api.js';
+import { createChatReadUnit, openChatApi } from '../../../src/bootstrap/chat/api.js';
+import { setTimeout } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
+import { buildRoutingContext, chatModelContext } from '../../../src/agent/chat/routing/context.js';
+import { estimateTokens } from '../../../src/agent/runtime/context.js';
+import type { ChatTurnContext } from '../../../src/application/chat/services/execution.js';
+import type { Model } from '../../../src/agent/contracts.js';
+import { createScriptEngine } from '../../../fixtures/agent/langchain/script.js';
 
 test('routing candidates are bounded and teach separate canonical topic and learning goal', async () => {
   const topic = { id: 'mcp', name: 'MCP', aliases: ['模型上下文协议'], parentId: null };
@@ -212,7 +218,10 @@ test('router binds trusted IDs, distinguishes answer from follow-up and rejects 
         new AbortController().signal,
       );
     assert.equal((await route({ action: 'submit_answer' })).stepId, 'trusted-question');
-    assert.equal((await route({ action: 'follow_up' })).action, 'follow_up');
+    assert.equal(
+      (await route({ action: 'follow_up', followUpQuery: '谁执行工具？' })).action,
+      'follow_up',
+    );
     for (const value of [
       { action: ['submit_answer'] },
       { action: 'submit_answer', stepId: 'forged' },
@@ -309,5 +318,347 @@ test('unknown topic clarifies without creating a session; switch only changes po
     await system.close();
   } finally {
     await f.close();
+  }
+});
+
+test('routing history is bounded, drops foreign sessions and trims oldest optional input first', () => {
+  const turn: ChatTurnContext = {
+    page: {
+      messages: Array.from({ length: 8 }, (_, index) => ({
+        id: String(index),
+        chatId: 'chat',
+        sequence: index + 1,
+        role: index % 2 ? ('assistant' as const) : ('user' as const),
+        format: 'plain',
+        content: '消息' + index,
+        createdAt: '2026-09-09T00:00:00Z',
+        references: [],
+        origin: { kind: 'local', requestId: null, taskId: null, draftId: null },
+      })),
+      links: [{ messageId: '4', sessionId: 'old', stepId: null, kind: 'context' }],
+      nextBeforeSequence: 1,
+      chatVersion: 1,
+    },
+    previousAction: {
+      action: 'clarify',
+      sessionId: 'old',
+      stepId: null,
+      topic: 'Old',
+      availableMinutes: 30,
+      goal: '旧目标',
+      pendingAction: 'start',
+    },
+  };
+  const context = buildRoutingContext(null, null, turn, 11264);
+  assert.deepEqual(
+    context.history.map((message) => message.text),
+    ['消息5', '消息6', '消息7'],
+  );
+  assert.equal(context.pending, null);
+  assert.equal(context.historyTruncated, true);
+  const limited = chatModelContext('system', { ...context, text: '当前输入' }, 220);
+  assert.ok(estimateTokens(limited) <= 220);
+  const limitedMessage = limited.messages[0]!;
+  const payload = JSON.parse(limitedMessage.role === 'user' ? limitedMessage.text : '{}');
+  assert.equal(payload.text, '当前输入');
+  assert.ok(payload.history.length < 3);
+  assert.equal(payload.historyTruncated, true);
+
+  const long = {
+    ...turn,
+    page: {
+      ...turn.page,
+      links: [],
+      messages: turn.page.messages.map((message) => ({ ...message, content: '长'.repeat(2000) })),
+    },
+  };
+  assert.equal(buildRoutingContext(null, null, long, 11264).history.length, 0);
+});
+
+test('clarification slots survive multiple turns and restart; canonical MCP retains goal and duration', async () => {
+  let calls = 0;
+  const model: Model = async (context) => {
+    if (!context.system.startsWith('CHAT_ROUTER')) {
+      throw new Error('Controlled stop after verifying created session');
+    }
+    calls += 1;
+    const message = context.messages[0]!;
+    const input = JSON.parse(message.role === 'user' ? message.text : '{}');
+    assert.ok(input.history.every((item: { text: string }) => item.text !== input.text));
+    if (calls === 1) {
+      assert.equal(input.pending, null);
+      assert.deepEqual(input.history, []);
+      return {
+        kind: 'final',
+        text: JSON.stringify({
+          action: 'start',
+          topic: null,
+          availableMinutes: 30,
+          goal: '理解协议原理',
+        }),
+      };
+    }
+    assert.equal(input.pending.action, 'start');
+    assert.equal(input.pending.availableMinutes, 30);
+    assert.equal(input.pending.goal, '理解协议原理');
+    assert.equal(input.history[0].text, '想学习协议原理，30分钟');
+    if (calls === 2) {
+      assert.equal(input.history.length, 2);
+      return {
+        kind: 'final',
+        text: JSON.stringify({
+          action: 'start',
+          topic: '不确定的协议',
+          availableMinutes: 30,
+          goal: '理解协议原理',
+        }),
+      };
+    }
+    assert.equal(input.text, '那就 MCP');
+    assert.equal(input.history.length, 4);
+    assert.equal(input.pending.reason, 'topic_not_found');
+    return {
+      kind: 'final',
+      text: JSON.stringify({
+        action: 'start',
+        topic: 'MCP',
+        availableMinutes: 30,
+        goal: '理解协议原理',
+      }),
+    };
+  };
+  const fixture = await chatFixture(model);
+  const system = openBusinessSystem(fixture.business);
+  let restarted: Awaited<ReturnType<typeof openChatApi>> | undefined;
+  try {
+    system.learning.topics.create({ id: 'mcp', name: 'MCP', aliases: [], parentId: null });
+    for (const text of ['想学习协议原理，30分钟', '一种协议']) {
+      const task = await fixture.finished((await fixture.post(text)).data.task.taskId);
+      assert.equal(task.outcome, 'needs_clarification');
+    }
+    await fixture.api.close();
+    restarted = await openChatApi({ userId: 'alice', port: 0, business: fixture.business, model });
+    assert.ok(restarted.address && typeof restarted.address === 'object');
+    const response = await fetch(
+      `http://127.0.0.1:${restarted.address.port}/api/v1/chat/messages`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: randomUUID(), text: '那就 MCP' }),
+      },
+    );
+    assert.equal(response.status, 202);
+    const accepted = (await response.json()) as { data: { task: { taskId: string } } };
+    for (let count = 0; count < 100; count += 1) {
+      const state = await fetch(
+        `http://127.0.0.1:${restarted.address.port}/api/v1/tasks/${accepted.data.task.taskId}`,
+      );
+      const body = (await state.json()) as { data: { status: string } };
+      if (!['running', 'stopping'].includes(body.data.status)) {
+        break;
+      }
+      await setTimeout(10);
+    }
+    assert.equal(calls, 3);
+    const unit = createChatReadUnit(system);
+    const task = unit.run((work) => {
+      const chat = work.getOrCreateChat('alice');
+      return work.tasks.getTask({ userId: 'alice', chatId: chat.id }, accepted.data.task.taskId)!;
+    });
+    assert.equal(task.action?.action, 'start');
+    assert.equal(task.action?.topic, 'mcp');
+    const session = system.learning.context.getSession('alice', task.action!.sessionId!).session;
+    assert.equal(session.availableMinutes, 30);
+    assert.equal(session.goal, '理解协议原理');
+    assert.equal(session.originalRequest, '那就 MCP');
+  } finally {
+    await restarted?.close();
+    await system.close();
+    await fixture.close();
+  }
+});
+
+for (const engine of ['manual', 'langchain'] as const) {
+  test(`${engine}: follow-up resolves a referent with history and preserves the awaiting question`, async () => {
+    const script = createChatScript();
+    let followUps = 0;
+    const fixture = await chatFixture(
+      createScriptEngine(engine, async (context, signal) => {
+        const message = context.messages[0]!;
+        if (context.system.startsWith('CHAT_ROUTER')) {
+          const input = JSON.parse(message.role === 'user' ? message.text : '{}');
+          if (input.text === '它是什么意思') {
+            assert.equal(input.current.topic, 'Agent');
+            assert.equal(input.current.step.kind, 'question');
+            assert.equal(input.current.step.status, 'awaiting_answer');
+            assert.ok(
+              input.history.some((item: { text: string }) => item.text.includes('工具调用')),
+            );
+            return {
+              kind: 'final',
+              text: JSON.stringify({
+                action: 'follow_up',
+                followUpQuery: 'Agent Runtime 执行工具调用的职责是什么',
+              }),
+            };
+          }
+        }
+        if (context.system.startsWith('CHAT_FOLLOW_UP')) {
+          followUps += 1;
+          const input = JSON.parse(message.role === 'user' ? message.text : '{}');
+          assert.equal(input.text, '它是什么意思');
+          assert.equal(input.query, 'Agent Runtime 执行工具调用的职责是什么');
+          assert.equal(input.current.step.status, 'awaiting_answer');
+          assert.ok(input.history.length > 0 && input.history.length <= 6);
+          assert.ok(input.evidence.length > 0);
+        }
+        return script(context, signal);
+      }),
+    );
+    const system = openBusinessSystem(fixture.business);
+    try {
+      const started = await fixture.finished((await fixture.post('学习 Agent')).data.task.taskId);
+      assert.equal(started.status, 'completed');
+      const unit = createChatReadUnit(system);
+      const sessionId = unit.run((work) => {
+        const chat = work.getOrCreateChat('alice');
+        return work.tasks.getPointer({ userId: 'alice', chatId: chat.id }).currentSessionId!;
+      });
+      const before = system.learning.context.getSession('alice', sessionId);
+      const answered = await fixture.finished(
+        (await fixture.post('它是什么意思')).data.task.taskId,
+      );
+      assert.equal(answered.status, 'completed');
+      assert.equal(answered.outcome, 'reply');
+      assert.equal(followUps, 1);
+      const after = system.learning.context.getSession('alice', sessionId);
+      assert.equal(after.currentStep!.id, before.currentStep!.id);
+      assert.equal(after.currentStep!.status, 'awaiting_answer');
+      assert.equal(after.nextSequence, before.nextSequence);
+    } finally {
+      await system.close();
+      await fixture.close();
+    }
+  });
+}
+
+test('unresolved reference clarifies without retrieval; standalone AI follow-up needs no session', async () => {
+  let answerCalls = 0;
+  const script = createChatScript();
+  const fixture = await chatFixture(async (context, signal) => {
+    if (context.system.startsWith('CHAT_ROUTER')) {
+      const message = context.messages[0]!;
+      const input = JSON.parse(message.role === 'user' ? message.text : '{}');
+      assert.equal(input.current, null);
+      return {
+        kind: 'final',
+        text: JSON.stringify({
+          action: 'follow_up',
+          followUpQuery: input.text === '它呢' ? null : 'Agent Runtime 工具调用',
+        }),
+      };
+    }
+    answerCalls += 1;
+    return script(context, signal);
+  });
+  try {
+    const unclear = await fixture.finished((await fixture.post('它呢')).data.task.taskId);
+    assert.equal(unclear.outcome, 'needs_clarification');
+    assert.equal(answerCalls, 0);
+    const standalone = await fixture.finished(
+      (await fixture.post('Agent Runtime 是什么')).data.task.taskId,
+    );
+    assert.equal(standalone.outcome, 'reply');
+    assert.equal(answerCalls, 1);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('explicit current slots override pending data and legacy clarification fields remain optional', async () => {
+  const conversation = buildRoutingContext(
+    null,
+    null,
+    {
+      page: { messages: [], links: [], nextBeforeSequence: null, chatVersion: 0 },
+      previousAction: {
+        action: 'clarify',
+        sessionId: null,
+        stepId: null,
+        topic: 'MCP',
+        availableMinutes: 30,
+        goal: '理解协议原理',
+      },
+    },
+    11264,
+  );
+  assert.equal(conversation.pending!.action, null);
+  assert.equal(conversation.pending!.reason, 'intent_unclear');
+  const action = await routeChat(
+    async (context) => {
+      const message = context.messages[0]!;
+      const data = JSON.parse(message.role === 'user' ? message.text : '{}');
+      assert.equal(data.pending.topic, 'MCP');
+      assert.equal(data.text, '改学 Agent 实践，10分钟');
+      assert.match(context.system, /当前 text 优先于历史/);
+      return {
+        kind: 'final',
+        text: JSON.stringify({
+          action: 'start',
+          topic: 'Agent',
+          availableMinutes: 10,
+          goal: '实践',
+        }),
+      };
+    },
+    '改学 Agent 实践，10分钟',
+    null,
+    new AbortController().signal,
+    undefined,
+    undefined,
+    undefined,
+    conversation,
+  );
+  assert.equal(action.topic, 'Agent');
+  assert.equal(action.availableMinutes, 10);
+  assert.equal(action.goal, '实践');
+  for (const followUpQuery of [42, '超'.repeat(501), []]) {
+    await assert.rejects(
+      routeChat(
+        async () => ({
+          kind: 'final',
+          text: JSON.stringify({ action: 'follow_up', followUpQuery }),
+        }),
+        '它呢',
+        null,
+        new AbortController().signal,
+      ),
+      (error: unknown) =>
+        error instanceof ChatExecutionError && error.code === 'route_protocol_error',
+    );
+  }
+});
+
+test('an unseparated MCP goal receives a specific unknown-topic reply instead of creating a topic', async () => {
+  const fixture = await chatFixture(async () => ({
+    kind: 'final',
+    text: JSON.stringify({ action: 'start', topic: 'MCP的原理', goal: null }),
+  }));
+  const system = openBusinessSystem(fixture.business);
+  try {
+    system.learning.topics.create({ id: 'mcp', name: 'MCP', aliases: [], parentId: null });
+    const result = await fixture.finished((await fixture.post('学习 MCP 的原理')).data.task.taskId);
+    assert.equal(result.outcome, 'needs_clarification');
+    assert.ok(
+      result.savedMessages.some((message) => message.content.includes('未找到已有主题“MCP的原理”')),
+    );
+    assert.equal(
+      system.learning.context.getProfile({ userId: 'alice', topicId: 'mcp' }).sessions.length,
+      0,
+    );
+    assert.equal(system.learning.topics.list().topics.length, 2);
+  } finally {
+    await system.close();
+    await fixture.close();
   }
 });

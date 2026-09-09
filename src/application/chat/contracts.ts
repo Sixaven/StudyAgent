@@ -54,6 +54,8 @@ export interface ResolvedChatAction {
   defaultMinutes?: boolean;
   clarificationReason?: ClarificationReason;
   pendingAction?: Exclude<ResolvedChatAction['action'], 'clarify'>;
+  /** Standalone, validated retrieval description; absent in older persisted actions. */
+  followUpQuery?: string | null;
 }
 
 export interface ExternalTask {

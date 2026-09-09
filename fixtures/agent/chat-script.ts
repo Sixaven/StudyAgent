@@ -25,7 +25,13 @@ export function createChatScript(): Model {
       }
       return {
         kind: 'final',
-        text: JSON.stringify({ action, topic, availableMinutes: null, goal: null }),
+        text: JSON.stringify({
+          action,
+          topic,
+          availableMinutes: null,
+          goal: null,
+          ...(action === 'follow_up' ? { followUpQuery: data.text.slice(3) } : {}),
+        }),
       };
     }
     if (context.system.startsWith('CHAT_FOLLOW_UP')) {

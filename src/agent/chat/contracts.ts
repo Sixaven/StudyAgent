@@ -5,6 +5,23 @@ import type { ChatHistoryService } from '../../business/learning/services/chat/h
 import type { ResolvedChatAction } from '../../application/chat/contracts.js';
 import type { LearningSnapshot } from '../learning/business-port.js';
 
+export interface RoutingContext {
+  current: {
+    topic: string | null;
+    status: string;
+    step: { kind: string; status: string; content: string } | null;
+  } | null;
+  pending: {
+    action: string | null;
+    reason: string;
+    topic: string | null;
+    availableMinutes: number | null;
+    goal: string | null;
+  } | null;
+  history: { role: 'user' | 'assistant'; text: string }[];
+  historyTruncated: boolean;
+}
+
 export function clarificationReply(
   action: ResolvedChatAction,
   snapshot: LearningSnapshot | null,
@@ -31,6 +48,9 @@ export function clarificationReply(
       }
       return '当前学习正在进行。你可以继续学习；若要更换主题，请明确说切换主题。';
     default:
+      if (action.pendingAction === 'follow_up') {
+        return '你指的是哪个概念或哪段内容？请补充名称或原文，我再结合资料解释。';
+      }
       return '你希望开始学习、继续学习、回答当前题目，还是追问解释？请具体说明。';
   }
 }

@@ -8,6 +8,13 @@ import {
 import type { ChatObserver, ChatReadUnit } from '../ports.js';
 import type { ChatQueries } from './queries.js';
 import type { ChatRecovery } from './lifecycle.js';
+import type { MessagePage } from '../../../business/learning/index.js';
+
+/** Bounded persisted input, read before the current user message. */
+export interface ChatTurnContext {
+  page: MessagePage;
+  previousAction: ResolvedChatAction | null;
+}
 
 export interface ExecutionHooks {
   resolved(action: ResolvedChatAction): void;
@@ -27,6 +34,7 @@ export type ChatRun = (
   sessionId: string | null,
   hooks: ExecutionHooks,
   signal: AbortSignal,
+  turn?: ChatTurnContext,
 ) => Promise<ChatRunResult>;
 
 export class ChatExecution {
@@ -146,7 +154,29 @@ export class ChatExecution {
     let failureReason: string | null = null;
     try {
       hooks.progress('processing');
-      result = await this.run(initial, text, sessionId, hooks, controller.signal);
+      const turn = this.unit.run((work): ChatTurnContext => {
+        const current = work
+          .getArtifacts(scope, initial.taskId)
+          .messages.find((message) => message.id === initial.userMessageId);
+        if (!current) {
+          throw new Error('Accepted user message is missing');
+        }
+        const page = work.getMessages(scope, current.sequence, 6);
+        const previous = [...page.messages].reverse().find((message) => message.role === 'user');
+        const previousTask = previous?.origin.taskId
+          ? work.tasks.getTask(scope, previous.origin.taskId)
+          : null;
+        return {
+          page,
+          previousAction:
+            previousTask?.status === 'completed' &&
+            previousTask.outcome === 'needs_clarification' &&
+            previousTask.action?.sessionId === sessionId
+              ? previousTask.action
+              : null,
+        };
+      });
+      result = await this.run(initial, text, sessionId, hooks, controller.signal, turn);
     } catch (error) {
       failure = true;
       if (error instanceof ChatExecutionError) {

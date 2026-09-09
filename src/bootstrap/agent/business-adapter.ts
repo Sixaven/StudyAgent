@@ -8,6 +8,7 @@ export function createAgentBusiness(
   const { learning, knowledge } = system;
   return {
     topics: {
+      get: learning.topics.get.bind(learning.topics),
       resolve: learning.topics.resolve.bind(learning.topics),
       list: learning.topics.list.bind(learning.topics),
     },
