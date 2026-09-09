@@ -52,6 +52,7 @@ export function createLangChainEngine(model: BaseChatModel): AgentEngine {
           error = stopped;
         }
         if (error instanceof EngineStop) {
+          // Controlled delivery termination can be completed, even when invoke aborted.
           reason = error.reason;
         } else if (error instanceof ModelProtocolError) {
           reason = 'model_protocol_error';

@@ -6,6 +6,28 @@ import { persistentSource } from '../../scripts/support/agent/persistent-fixture
 
 const [databasePath, stage, engineName = 'manual'] = process.argv.slice(2);
 const script = createChatScript();
+const engine = createScriptEngine(
+  engineName === 'langchain' ? 'langchain' : 'manual',
+  async (context, signal) => {
+    process.send?.({ type: 'model' });
+    if (['router', 'stopping'].includes(stage!) && context.system.startsWith('CHAT_ROUTER')) {
+      process.send?.({ type: 'held' });
+      if (stage === 'stopping') {
+        signal.addEventListener(
+          'abort',
+          () => {
+            process.send?.({ type: 'stop-held' });
+            // Freeze after the real stop transaction, before execution can finalize.
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10_000);
+          },
+          { once: true },
+        );
+      }
+      return new Promise(() => {});
+    }
+    return script(context, signal);
+  },
+);
 const api = await openChatApi({
   userId: 'alice',
   port: 0,
@@ -13,36 +35,30 @@ const api = await openChatApi({
     config: loadConfig({ STUDY_DATABASE_PATH: databasePath }),
     sources: [persistentSource],
   },
-  engine: createScriptEngine(
-    engineName === 'langchain' ? 'langchain' : 'manual',
-    async (context, signal) => {
-      process.send?.({ type: 'model' });
-      const hold =
-        (['router', 'stopping'].includes(stage!) && context.system.startsWith('CHAT_ROUTER')) ||
-        context.messages.some(
-          (message) =>
-            message.role === 'tool' &&
-            message.observation.toolName === stage &&
-            message.observation.result.status === 'success',
-        );
-      if (hold) {
-        process.send?.({ type: 'held' });
-        if (stage === 'stopping') {
-          signal.addEventListener(
-            'abort',
-            () => {
-              process.send?.({ type: 'stop-held' });
-              // Freeze after the real stop transaction, before execution can finalize.
-              Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10_000);
+  engine: {
+    ...engine,
+    run(input, dependencies, signal) {
+      return engine.run(
+        input,
+        {
+          ...dependencies,
+          tools: {
+            ...dependencies.tools,
+            async execute(call, invocation) {
+              const observation = await dependencies.tools.execute(call, invocation);
+              if (call.name === stage && observation.result.status === 'success') {
+                // The committed write survives process exit, even without another model round.
+                process.send?.({ type: 'held' });
+                await new Promise(() => {});
+              }
+              return observation;
             },
-            { once: true },
-          );
-        }
-        return new Promise(() => {});
-      }
-      return script(context, signal);
+          },
+        },
+        signal,
+      );
     },
-  ),
+  },
 });
 process.send?.({ type: 'ready', address: api.address });
 process.on('message', (message) => {

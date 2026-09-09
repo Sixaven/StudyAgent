@@ -78,9 +78,9 @@ quit
 
 1. learning-task.ts 解析用户动作，查询重复答案，读取可信会话，限制同会话并发。
 2. learning-tools.ts 提供五个静态工具；代码注入用户、会话、原始答案和业务操作标识。
-3. Runtime → Context → 模型适配器 → 工具 → 刷新事实 → 下一轮。
+3. Runtime → Context → 模型适配器 → 工具 → 刷新事实 → 检查本次交付；未交付才进入下一轮。
 4. 工具把 evidenceId 映射为完整原始 Evidence，模型不能传自造 URL 或片段。
-5. Runtime 发布 step_saved；最终文本只有满足当前动作的保存条件才返回 completed。completed 表示本次任务交付，整个学习会话是否结束仍看 snapshot.session.status。
+5. Runtime 发布 step_saved；manual/langchain 都在成功工具及快照刷新后调用 afterToolReason。本次保存待答题，或成功结算会话即可返回 completed，无需额外一轮最终文本；同轮剩余工具不再执行，也不伪造工具结果。提交答案必须先保存评价；只有讲解、评价或未结算总结仍未交付。模型最终文本仍由 finalReason 核对保存事实。completed 表示本次任务交付，整个学习会话是否结束仍看 snapshot.session.status。
 6. 评价已经保存但后续生成失败时保留评价；再次提交不重评，用户用 continue 推进。
 
 Evidence、学习步骤和评价复用业务公开类型；AgentBusinessPort 不含管理发布入口或数据库关闭能力。内存替身只模拟可观察状态，不复制掌握度算法。业务幂等依靠 requestId/操作位置/完整原参数，模型 callId 仅做协议关联。任务内相同写请求返回缓存的原业务结果。

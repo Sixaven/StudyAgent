@@ -210,6 +210,7 @@ export function createLearningRunner(
           ...(options.limits ? { limits: options.limits } : {}),
           refreshFacts: () => snapshotFacts(tools.refresh()),
           finalReason: () => tools.finalReason(),
+          afterToolReason: () => tools.deliveryReason(),
         },
         taskSignal,
       );

@@ -224,7 +224,6 @@ test('dependent learning writes share one ordered batch, refresh facts, and comp
         evidenceIds: [demoEvidenceId],
       }),
     ),
-    new AIMessage('question ready'),
     batch(
       call('search2', 'search_evidence', { query: 'Agent' }),
       call('evaluate', 'submit_evaluation', { result: 'correct', feedback: 'Good' }),
@@ -258,7 +257,7 @@ test('dependent learning writes share one ordered batch, refresh facts, and comp
   assert.equal(second.task?.reason, 'completed');
   assert.equal(second.snapshot?.session.status, 'completed');
   assert.equal((await runner.run({ ...answer, requestId: 'again' })).status, 'display');
-  assert.equal(model.attempts, 4);
+  assert.equal(model.attempts, 2);
   assert.equal(events.filter((e) => e.type === 'step_saved').length, 2);
   assert.match(model.inputs[1]!.map((m) => m.text).join('\n'), /awaiting_answer/);
 });

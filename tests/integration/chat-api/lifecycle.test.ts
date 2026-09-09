@@ -286,19 +286,34 @@ for (const engineName of ['manual', 'langchain'] as const) {
     const ready = new Promise<void>((resolve) => {
       held = resolve;
     });
-    const f = await chatFixture(async (context, signal) => {
-      if (
-        context.messages.some(
-          (m) =>
-            m.role === 'tool' &&
-            m.observation.toolName === 'save_step' &&
-            m.observation.result.status === 'success',
-        )
-      ) {
-        held();
-        return new Promise(() => {});
-      }
-      return script(context, signal);
+    const engine = createScriptEngine(engineName, script);
+    const f = await baseFixture({
+      ...engine,
+      run(input, dependencies, signal) {
+        return engine.run(
+          input,
+          {
+            ...dependencies,
+            tools: {
+              ...dependencies.tools,
+              async execute(call, invocation) {
+                const observation = await dependencies.tools.execute(call, invocation);
+                if (call.name === 'save_step' && observation.result.status === 'success') {
+                  // Hold at the committed tool boundary, before delivery/cancellation checks.
+                  held();
+                  if (!invocation.signal.aborted) {
+                    await new Promise<void>((resolve) =>
+                      invocation.signal.addEventListener('abort', () => resolve(), { once: true }),
+                    );
+                  }
+                }
+                return observation;
+              },
+            },
+          },
+          signal,
+        );
+      },
     });
     try {
       const accepted = await f.post('学习 Agent');
@@ -341,7 +356,7 @@ for (const engineName of ['manual', 'langchain'] as const) {
     }
   });
 
-  test(`${engineName}: next question saved after evaluation is displayed on retry without further model calls`, async () => {
+  test(`${engineName}: next question after evaluation completes without a redundant model call or retry`, async () => {
     const script = createChatScript();
     let calls = 0;
     const f = await chatFixture(async (context, signal) => {
@@ -388,18 +403,18 @@ for (const engineName of ['manual', 'langchain'] as const) {
     try {
       await f.finished((await f.post('学习 Agent')).data.task.taskId);
       const original = await f.finished((await f.post('回答：Runtime。')).data.task.taskId);
-      assert.equal(original.status, 'failed');
+      assert.equal(original.status, 'completed');
+      assert.equal(original.runtimeReason, 'completed');
+      assert.equal(original.canRetry, false);
       assert.ok(original.savedMessages.some((m) => m.content.startsWith('下一题')));
       const previousCalls = calls;
       const retried = await control(f.base, original.taskId, 'retry');
-      const result = await f.finished(retried.data.taskId);
-      assert.equal(result.status, 'completed');
+      assert.equal(retried.error.code, 'retry_not_allowed');
+      const result = await f.finished((await f.post('继续')).data.task.taskId);
       assert.equal(result.outcome, 'display');
-      assert.equal(calls, previousCalls);
-      assert.deepEqual(
-        result.savedMessages.map((m) => m.messageId),
-        original.savedMessages.map((m) => m.messageId),
-      );
+      assert.equal(calls, previousCalls + 1); // Only the new message is routed.
+      const question = original.savedMessages.find((m) => m.content.startsWith('下一题'))!;
+      assert.ok(result.savedMessages.some((m) => m.messageId === question.messageId));
     } finally {
       await f.close();
     }

@@ -249,5 +249,5 @@ test('HTTP stream adapter and learning runner cooperate through a full tool loop
   });
   assert.equal(result.task?.reason, 'completed');
   assert.equal(result.snapshot?.session.status, 'awaiting_answer');
-  assert.equal(requests, 3);
+  assert.equal(requests, 2);
 });

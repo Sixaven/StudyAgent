@@ -12,6 +12,79 @@ import { createDemoTool, createScriptedModel } from '../../../scripts/support/ag
 import { createLearningFake } from '../../../scripts/support/agent/learning-fake.js';
 import { createLearningScript } from '../../../fixtures/agent/scenarios.js';
 import type { TaskInput, ModelAction, Model } from '../../../src/agent/contracts.js';
+import { createScriptEngine } from '../../../fixtures/agent/langchain/script.js';
+
+for (const name of ['manual', 'langchain'] as const) {
+  test(`${name}: cancellation during delivery decision takes priority over success`, async () => {
+    const controller = new AbortController();
+    const scripted = createScriptedModel([
+      {
+        kind: 'tools',
+        calls: [{ callId: 'a', name: 'lookup_concept', arguments: { topic: 'agent' } }],
+      },
+    ]);
+    const result = await createScriptEngine(name, scripted.model).run(
+      input,
+      {
+        tools: createToolRegistry([createDemoTool()]),
+        buildContext: createContextBuilder(),
+        afterToolReason() {
+          controller.abort();
+          return 'completed';
+        },
+      },
+      controller.signal,
+    );
+    assert.equal(result.reason, 'cancelled');
+    assert.equal(scripted.inputs.length, 1);
+  });
+  test(`${name}: delivery callback sees refreshed facts, skips failed tools and stops later calls`, async () => {
+    let attempts = 0;
+    let checks = 0;
+    const scripted = createScriptedModel([
+      {
+        kind: 'tools',
+        calls: [
+          { callId: 'invalid', name: 'lookup_concept', arguments: {} },
+          { callId: 'saved', name: 'lookup_concept', arguments: { topic: 'agent' } },
+          { callId: 'skipped', name: 'lookup_concept', arguments: { topic: 'agent' } },
+        ],
+      },
+    ]);
+    const tool = createDemoTool();
+    const result = await createScriptEngine(name, scripted.model).run(input, {
+      tools: createToolRegistry([
+        {
+          ...tool,
+          description: { ...tool.description, kind: 'write' },
+          execute(args, context) {
+            attempts += 1;
+            return tool.execute(args, context);
+          },
+        },
+      ]),
+      buildContext: createContextBuilder(),
+      limits: { maxRounds: 1 },
+      refreshFacts: () => ({
+        scope: { userId: 'u', sessionId: 's', topicId: 'agent' },
+        stateVersion: 1,
+        data: { delivered: true },
+      }),
+      afterToolReason(state) {
+        checks += 1;
+        assert.equal(state.facts?.stateVersion, 1);
+        assert.equal(state.messages.filter((message) => message.role === 'tool').length, 2);
+        return 'completed';
+      },
+    });
+    assert.equal(result.reason, 'completed');
+    assert.equal(result.text, null);
+    assert.equal(attempts, 1);
+    assert.equal(checks, 1);
+    assert.equal(scripted.inputs.length, 1);
+    assert.equal(result.state.messages.filter((message) => message.role === 'tool').length, 2);
+  });
+}
 
 const input: TaskInput = {
   taskId: 'task',

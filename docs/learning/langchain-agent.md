@@ -111,6 +111,8 @@ M1 检查命令为 `npm run typecheck`、`npm run format:check`、`npm test` 和
    参数分片完成且有正常 finish_reason 后，才允许执行工具。脚本模型不要求供应商结束标记，生产适配器要求。
 3. `src/agent/engines/langchain/engine.ts`：`createAgent(...).invoke(...)` 承担循环，没有再写模型 while 循环。
    回答文本不决定学习成功，`finalReason` 仍读取业务结果。
+   成功工具刷新事实后还会调用 `afterToolReason`：本次已保存待答题或结算完成时，直接结束，不再请求最终文本。
+   `EngineStop('completed')` 通过既有受控终止边界停止工具链；未执行的调用没有伪造结果，也不会连同不完整批次进入下一次模型输入。取消和截止检查先于成功交付判断。
 4. `middleware.ts`：`wrapModelCall` 从框架消息生成只读投影，再调用原 context builder；裁剪只影响这次模型输入。
    `afterModel` 按工具数组顺序预建 Promise 依赖；`wrapToolCall` 等前序完成后进入 registry，并刷新业务事实。
    这里直接返回 `ToolMessage`，因此 schema 只是模型说明，可信字段、引用和业务规则仍由 registry 校验。
@@ -177,7 +179,7 @@ npm run chat:serve -- --mode script --dir var/langchain-chat
 | 单次模型回复 | infrastructure/models/chat-model.ts | model.ts 的 asProjectModel / ChatOpenAI | ModelAction |
 | 工具调用结果 | registry.execute 后回填 | wrapToolCall 返回 ToolMessage | 工具注册表与业务服务 |
 | 上下文裁剪 | 调用 buildContext | wrapModelCall 中调用 buildContext | 事实和完整消息组预算 |
-| 完成与停止 | Runtime 限制及 finalReason | middleware 限制及 finalReason | 同一业务成功条件、取消信号 |
+| 完成与停止 | Runtime 限制、finalReason / afterToolReason | middleware 限制、finalReason / afterToolReason | 同一业务成功条件、取消信号 |
 
 学习 API 时先读最小例子，再读扩展点，最后按需进入安装源码：`langchain/dist/agents/ReactAgent.js` 看 createAgent 的执行对象，`nodes/ToolNode.js` 看工具节点，`@langchain/core/dist/language_models/chat_models.js` 看 invoke/stream 如何进入模型实现。不要把整个框架源码当作前置课程。
 

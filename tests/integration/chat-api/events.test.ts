@@ -8,6 +8,70 @@ import { ChatQueries } from '../../../src/application/chat/services/queries.js';
 import { createChatReadUnit } from '../../../src/bootstrap/chat/api.js';
 import { openBusinessSystem } from '../../../src/bootstrap/business.js';
 import { createChatScript } from '../../../fixtures/agent/chat-script.js';
+import { createScriptEngine } from '../../../fixtures/agent/langchain/script.js';
+
+for (const engineName of ['manual', 'langchain'] as const) {
+  test(`${engineName}: last-round question delivery commits messages before one successful SSE final`, async () => {
+    const script = createChatScript();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let learningCalls = 0;
+    const engine = createScriptEngine(engineName, async (context, signal) => {
+      if (!context.system.startsWith('CHAT_ROUTER')) {
+        learningCalls += 1;
+        await gate;
+      }
+      return script(context, signal);
+    });
+    const f = await chatFixture({
+      ...engine,
+      run(input, dependencies, signal) {
+        return engine.run(
+          input,
+          { ...dependencies, limits: { ...dependencies.limits, maxRounds: 2 } },
+          signal,
+        );
+      },
+    });
+    const system = openBusinessSystem(f.business);
+    try {
+      const accepted = await f.post('学习 Agent');
+      const response = await fetch(f.base + '/tasks/' + accepted.data.task.taskId + '/events');
+      const reading = response.text();
+      release();
+      const frames = await reading;
+      const final = await f.finished(accepted.data.task.taskId);
+      assert.equal(final.status, 'completed');
+      assert.equal(final.runtimeReason, 'completed');
+      assert.equal(final.canRetry, false);
+      assert.equal(learningCalls, 2);
+      assert.equal((frames.match(/event: task_finished/g) ?? []).length, 1);
+      assert.ok(frames.indexOf('event: message_saved') < frames.indexOf('event: task_finished'));
+      assert.match(frames, /演示题/);
+      assert.doesNotMatch(frames, /round_limit/);
+      const question = final.savedMessages.find((message) => message.content.startsWith('演示题'))!;
+      assert.equal(question.taskId, final.taskId);
+      assert.equal(question.requestId, accepted.requestId);
+      const scope = { userId: 'alice', chatId: final.chatId };
+      const unit = createChatReadUnit(system);
+      const stored = unit.run((work) => work.tasks.getTask(scope, final.taskId))!;
+      const snapshot = system.learning.context.getSession('alice', stored.action!.sessionId!);
+      assert.equal(snapshot.session.status, 'awaiting_answer');
+      assert.equal(snapshot.currentStep?.content, question.content);
+      const reconnect = await (await fetch(response.url)).text();
+      assert.match(reconnect, /task_snapshot/);
+      assert.doesNotMatch(reconnect, /event: task_finished/);
+      assert.equal((await f.finished((await f.post('继续')).data.task.taskId)).outcome, 'display');
+      assert.equal(learningCalls, 2);
+    } finally {
+      release();
+      await system.close();
+      await f.close();
+    }
+  });
+}
 
 test('SSE sends Chinese committed messages and external final, reconnect returns terminal snapshot', async () => {
   let release!: () => void;

@@ -20,6 +20,8 @@ import { resolveLimits, repetitionKey, waitForModel, type RuntimeLimits } from '
 
 export interface RuntimeDependencies {
   readonly finalReason?: (state: RuntimeTaskState) => TerminationReason;
+  // Called only after a successful tool and snapshot refresh, before another tool/model.
+  readonly afterToolReason?: (state: RuntimeTaskState) => TerminationReason | null;
   readonly model: Model;
   readonly tools: ToolRegistry;
   readonly buildContext: ContextBuilder;
@@ -253,6 +255,12 @@ export async function runTask(
         const afterTool = stopReason();
         if (afterTool) {
           return finish(afterTool);
+        }
+        if (observation.result.status === 'success') {
+          const delivered = dependencies.afterToolReason?.(state());
+          if (delivered) {
+            return finish(stopReason() ?? delivered);
+          }
         }
       }
     }

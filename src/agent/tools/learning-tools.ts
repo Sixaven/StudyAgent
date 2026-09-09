@@ -24,6 +24,7 @@ export function createLearningTools(
   const memo = new Map<string, ToolResult>();
   let noEvidence = false;
   let wroteEvaluation = false;
+  let wroteCompletion = false;
   let snapshot = business.context.getSession(scope.userId, scope.sessionId);
   function addEvidence(items: readonly Evidence[]): void {
     for (const item of items) {
@@ -382,15 +383,30 @@ export function createLearningTools(
               '先保存完整的 summary 步骤，再请求完成会话。',
             );
           }
-          return business.completion.complete({
+          const completion = business.completion.complete({
             userId: scope.userId,
             sessionId: scope.sessionId,
             operationId: scope.requestId + ':complete',
           });
+          wroteCompletion = true;
+          return completion;
         });
       },
     },
   ];
+  function deliveryReason(): 'completed' | null {
+    if (scope.action === 'submit_answer' && !wroteEvaluation) {
+      return null;
+    }
+    const deliveredQuestion =
+      snapshot.session.status === 'awaiting_answer' &&
+      snapshot.currentStep?.status === 'awaiting_answer' &&
+      savedSteps.has(snapshot.currentStep.id);
+    if ((wroteCompletion && snapshot.completion) || deliveredQuestion) {
+      return 'completed';
+    }
+    return null;
+  }
   return {
     registry: createToolRegistry(definitions),
     refresh,
@@ -402,12 +418,13 @@ export function createLearningTools(
         data: jsonData({ evidenceId: id, ...item }),
       })),
     savedSteps,
+    deliveryReason,
     finalReason(): 'completed' | 'no_evidence' | 'incomplete' {
-      const current = refresh();
+      refresh();
       if (scope.action === 'submit_answer' && !wroteEvaluation) {
         return 'incomplete';
       }
-      if (current.completion || savedSteps.size > 0) {
+      if (deliveryReason()) {
         return 'completed';
       }
       if (noEvidence && !wroteEvaluation) {

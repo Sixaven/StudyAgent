@@ -266,6 +266,15 @@ export function createExecution(
         }
         refresh(observation);
         check();
+        if (observation.result.status === 'success') {
+          const delivered = dependencies.afterToolReason?.(state());
+          check();
+          if (delivered) {
+            // End before releasing later tool gates. No synthetic tool result or final
+            // message is sent to the model; state() retains only executed observations.
+            throw new EngineStop(delivered);
+          }
+        }
         return new ToolMessage({
           tool_call_id: id,
           name: call.name,

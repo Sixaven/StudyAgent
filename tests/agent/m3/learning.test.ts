@@ -4,7 +4,14 @@ import { createLearningRunner } from '../../../src/agent/learning/learning-task.
 import { createLearningFake } from '../../../scripts/support/agent/learning-fake.js';
 import { createScriptedModel } from '../../../scripts/support/agent/agent-fakes.js';
 import { createLearningScript, demoEvidenceId } from '../../../fixtures/agent/scenarios.js';
-import { ModelProtocolError, type AgentEvent, type Model } from '../../../src/agent/contracts.js';
+import {
+  ModelProtocolError,
+  type AgentEvent,
+  type Model,
+  type ModelAction,
+  type ToolCall,
+} from '../../../src/agent/contracts.js';
+import { createScriptEngine } from '../../../fixtures/agent/langchain/script.js';
 
 const start = {
   action: 'start' as const,
@@ -180,7 +187,7 @@ test('saved evaluation survives follow-up generation failure and replay does not
   assert.equal((await runner.run(answer)).status, 'display');
   assert.equal(count, 2);
 });
-test('same task repeated save with new callId returns original step and emits one save event', async () => {
+test('question delivery skips a redundant save in the same batch and emits one save event', async () => {
   const args = {
     kind: 'question',
     content: 'Question',
@@ -210,7 +217,247 @@ test('same task repeated save with new callId returns original step and emits on
   assert.equal(result.task?.reason, 'completed');
   assert.equal(result.snapshot?.nextSequence, 1);
   assert.equal(events.filter((event) => event.type === 'step_saved').length, 1);
+  assert.equal(scripted.inputs.length, 2);
+  assert.equal(events.filter((event) => event.type === 'tool_started').length, 2);
 });
+
+for (const engineName of ['manual', 'langchain'] as const) {
+  test(`${engineName}: failed question write cannot turn a saved explanation into delivery`, async () => {
+    const business = createLearningFake();
+    const scripted = createScriptedModel([
+      {
+        kind: 'tools',
+        calls: [
+          { callId: 'search', name: 'search_evidence', arguments: { query: 'Agent' } },
+          {
+            callId: 'explain',
+            name: 'save_step',
+            arguments: { kind: 'explanation', content: 'Saved', evidenceIds: [demoEvidenceId] },
+          },
+          {
+            callId: 'question',
+            name: 'save_step',
+            arguments: {
+              kind: 'question',
+              content: 'Not saved',
+              assessmentLevel: 1,
+              evidenceIds: [demoEvidenceId],
+            },
+          },
+        ],
+      },
+      { kind: 'final', text: 'Done' },
+    ]);
+    const result = await createLearningRunner({
+      business: {
+        ...business,
+        steps: {
+          ...business.steps,
+          append(input) {
+            if (input.kind === 'question') {
+              throw new Error('Storage write failed');
+            }
+            return business.steps.append(input);
+          },
+        },
+      },
+      engine: createScriptEngine(engineName, scripted.model),
+    }).run(start);
+    assert.equal(result.task?.reason, 'incomplete');
+    assert.equal(result.snapshot?.nextSequence, 1);
+    assert.equal(result.snapshot?.currentStep?.kind, 'explanation');
+    assert.equal(
+      result.task?.state.messages.filter((message) => message.role === 'tool').at(-1)?.observation
+        .result.status,
+      'internal_error',
+    );
+  });
+  for (const scenario of [
+    'question',
+    'practice',
+    'explanation',
+    'invalid',
+    'cancel',
+    'refresh_error',
+  ] as const) {
+    test(`${engineName}: last-round delivery boundary: ${scenario}`, async () => {
+      const business = createLearningFake();
+      const controller = new AbortController();
+      const events: AgentEvent[] = [];
+      let saved = false;
+      const getSession = business.context.getSession;
+      const port = {
+        ...business,
+        context: {
+          ...business.context,
+          getSession(userId: string, sessionId: string) {
+            if (saved && scenario === 'refresh_error') {
+              throw new Error('Snapshot unavailable after commit');
+            }
+            return getSession(userId, sessionId);
+          },
+        },
+      };
+      const step = (callId: string, kind: string): ToolCall => ({
+        callId,
+        name: 'save_step',
+        arguments: {
+          kind,
+          content: callId,
+          ...(kind === 'question' || kind === 'practice' ? { assessmentLevel: 1 } : {}),
+          evidenceIds: [scenario === 'invalid' ? 'forged' : demoEvidenceId],
+        },
+      });
+      const partial = scenario === 'explanation' || scenario === 'invalid';
+      const writes = [step('explanation', 'explanation')];
+      if (!partial) {
+        writes.push(step('question', scenario === 'practice' ? 'practice' : 'question'));
+        writes.push(step('never-executed', 'summary'));
+      }
+      const actions: ModelAction[] = [
+        {
+          kind: 'tools',
+          calls: [{ callId: 'search', name: 'search_evidence', arguments: { query: 'Agent' } }],
+        },
+        { kind: 'tools', calls: writes },
+      ];
+      const scripted = createScriptedModel(actions);
+      const runner = createLearningRunner({
+        business: port,
+        engine: createScriptEngine(engineName, scripted.model),
+        limits: { maxRounds: 2 },
+        events(event) {
+          events.push(event);
+          if (
+            event.type === 'step_saved' &&
+            events.filter((item) => item.type === 'step_saved').length === 2
+          ) {
+            saved = true;
+            if (scenario === 'cancel') {
+              controller.abort();
+            }
+          }
+        },
+      });
+      // refresh_error intentionally makes the runner's final business read fail too.
+      if (scenario === 'refresh_error') {
+        await assert.rejects(runner.run(start), /Snapshot unavailable/);
+        assert.equal(
+          events.filter((event) => event.type === 'task_finished').at(-1)?.reason,
+          'runtime_error',
+        );
+      } else {
+        const result = await runner.run(start, controller.signal);
+        let expected = 'completed';
+        let steps = 2;
+        if (scenario === 'cancel') {
+          expected = 'cancelled';
+        } else if (partial) {
+          expected = 'round_limit';
+          steps = scenario === 'invalid' ? 0 : 1;
+        }
+        assert.equal(result.task?.reason, expected);
+        assert.equal(result.snapshot?.nextSequence, steps);
+        assert.equal(
+          result.task?.state.messages.filter((message) => message.role === 'tool').length,
+          ['explanation', 'invalid'].includes(scenario) ? 2 : 3,
+        );
+        if (scenario === 'cancel') {
+          const resumed = await runner.run({
+            action: 'continue',
+            userId: 'u',
+            requestId: 'display',
+            sessionId: result.snapshot!.session.id,
+          });
+          assert.equal(resumed.status, 'display');
+        }
+      }
+      assert.equal(scripted.inputs.length, 2);
+      assert.equal(events.filter((event) => event.type === 'task_finished').length, 1);
+      assert.equal(
+        events.some((event) => event.type === 'tool_started' && event.callId === 'never-executed'),
+        false,
+      );
+    });
+  }
+
+  for (const kind of ['explanation', 'summary'] as const) {
+    test(`${engineName}: final text after only ${kind} is incomplete`, async () => {
+      const scripted = createScriptedModel([
+        {
+          kind: 'tools',
+          calls: [
+            { callId: 'search', name: 'search_evidence', arguments: { query: 'Agent' } },
+            {
+              callId: 'save',
+              name: 'save_step',
+              arguments: { kind, content: 'Partial work', evidenceIds: [demoEvidenceId] },
+            },
+          ],
+        },
+        { kind: 'final', text: 'Done' },
+      ]);
+      const result = await createLearningRunner({
+        business: createLearningFake(),
+        engine: createScriptEngine(engineName, scripted.model),
+      }).run(start);
+      assert.equal(result.task?.reason, 'incomplete');
+      assert.equal(result.snapshot?.nextSequence, 1);
+    });
+  }
+
+  for (const next of ['none', 'question', 'complete'] as const) {
+    test(`${engineName}: submitted evaluation needs next delivery: ${next}`, async () => {
+      const business = createLearningFake();
+      const initial = await createLearningRunner({ business, model: createLearningScript() }).run(
+        start,
+      );
+      const calls: ToolCall[] = [
+        {
+          callId: 'evaluate',
+          name: 'submit_evaluation',
+          arguments: { result: 'correct', feedback: 'Saved' },
+        },
+      ];
+      if (next !== 'none') {
+        calls.push({
+          callId: 'save',
+          name: 'save_step',
+          arguments: {
+            kind: next === 'question' ? 'question' : 'summary',
+            content: 'Next',
+            evidenceIds: [demoEvidenceId],
+            ...(next === 'question' ? { assessmentLevel: 1 } : {}),
+          },
+        });
+      }
+      if (next === 'complete') {
+        calls.push({ callId: 'complete', name: 'complete_session', arguments: {} });
+      }
+      const scripted = createScriptedModel([{ kind: 'tools', calls }]);
+      const runner = createLearningRunner({
+        business,
+        engine: createScriptEngine(engineName, scripted.model),
+        limits: { maxRounds: 1 },
+      });
+      const answer = {
+        action: 'submit_answer' as const,
+        userId: 'u',
+        requestId: 'answer',
+        sessionId: initial.snapshot!.session.id,
+        stepId: initial.snapshot!.currentStep!.id,
+        answer: 'Runtime',
+      };
+      const result = await runner.run(answer);
+      assert.equal(result.task?.reason, next === 'none' ? 'round_limit' : 'completed');
+      const statuses = { none: 'in_progress', question: 'awaiting_answer', complete: 'completed' };
+      assert.equal(result.snapshot?.session.status, statuses[next]);
+      assert.ok(business.context.getSubmission('u', answer.sessionId, answer.stepId));
+      assert.equal((await runner.run(answer)).status, 'display');
+      assert.equal(scripted.inputs.length, 1);
+    });
+  }
+}
 
 test('model receives field and hint and can correct a validation failure in the next round', async () => {
   const business = createLearningFake();

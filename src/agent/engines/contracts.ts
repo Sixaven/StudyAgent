@@ -3,7 +3,7 @@ import type { RuntimeDependencies } from '../runtime/runtime.js';
 
 export type EngineName = 'manual' | 'langchain';
 
-// 模型由引擎持有；执行边界只接收项目已有的能力与策略，不暴露框架类型。
+// 模型由引擎持有；两种引擎共用 finalReason 和 afterToolReason 交付策略，不暴露框架类型。
 export type EngineDependencies = Omit<RuntimeDependencies, 'model'>;
 
 export interface AgentEngine {
