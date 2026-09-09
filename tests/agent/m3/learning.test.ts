@@ -227,8 +227,11 @@ for (const engineName of ['manual', 'langchain'] as const) {
     const scripted = createScriptedModel([
       {
         kind: 'tools',
+        calls: [{ callId: 'search', name: 'search_evidence', arguments: { query: 'Agent' } }],
+      },
+      {
+        kind: 'tools',
         calls: [
-          { callId: 'search', name: 'search_evidence', arguments: { query: 'Agent' } },
           {
             callId: 'explain',
             name: 'save_step',
@@ -386,8 +389,11 @@ for (const engineName of ['manual', 'langchain'] as const) {
       const scripted = createScriptedModel([
         {
           kind: 'tools',
+          calls: [{ callId: 'search', name: 'search_evidence', arguments: { query: 'Agent' } }],
+        },
+        {
+          kind: 'tools',
           calls: [
-            { callId: 'search', name: 'search_evidence', arguments: { query: 'Agent' } },
             {
               callId: 'save',
               name: 'save_step',

@@ -215,8 +215,8 @@ test('deadlines and model timeout bound noncooperative calls; pre-cancellation m
 
 test('dependent learning writes share one ordered batch, refresh facts, and complete through business rules', async () => {
   const model = new ScriptedChatModel([
+    batch(call('search', 'search_evidence', { query: 'Agent' })),
     batch(
-      call('search', 'search_evidence', { query: 'Agent' }),
       call('question', 'save_step', {
         kind: 'question',
         content: 'Who runs tools?',
@@ -257,9 +257,9 @@ test('dependent learning writes share one ordered batch, refresh facts, and comp
   assert.equal(second.task?.reason, 'completed');
   assert.equal(second.snapshot?.session.status, 'completed');
   assert.equal((await runner.run({ ...answer, requestId: 'again' })).status, 'display');
-  assert.equal(model.attempts, 2);
+  assert.equal(model.attempts, 3);
   assert.equal(events.filter((e) => e.type === 'step_saved').length, 2);
-  assert.match(model.inputs[1]!.map((m) => m.text).join('\n'), /awaiting_answer/);
+  assert.match(model.inputs[2]!.map((m) => m.text).join('\n'), /awaiting_answer/);
 });
 
 test('cancellation after save retains facts and emits save/finish once', async () => {

@@ -2,7 +2,8 @@ import type { Evidence } from '../../business/knowledge/index.js';
 import type { AppendStepInput, Evaluation } from '../../business/learning/index.js';
 import type { AgentBusinessPort, LearningSnapshot } from '../learning/business-port.js';
 import type { JsonValue } from '../../business/shared/contracts.js';
-import type { TaskScope, ToolResult } from '../contracts.js';
+import type { ContextSnapshot, TaskScope, ToolResult } from '../contracts.js';
+import { evidenceId, evidenceItems } from '../context/evidence-selection.js';
 import { createToolRegistry, ToolInputError, type ToolDefinition } from './tools.js';
 import { ToolError } from './tool-errors.js';
 import {
@@ -20,6 +21,7 @@ export function createLearningTools(
   submission?: { stepId: string; answer: string },
 ) {
   const evidence = new Map<string, Evidence>();
+  const offeredEvidence = new Set<string>();
   const savedSteps = new Set<string>();
   const memo = new Map<string, ToolResult>();
   let noEvidence = false;
@@ -32,6 +34,9 @@ export function createLearningTools(
     }
   }
   addEvidence(snapshot.currentStep?.references ?? []);
+  for (const id of evidence.keys()) {
+    offeredEvidence.add(id);
+  }
   function refresh(): LearningSnapshot {
     snapshot = business.context.getSession(scope.userId, scope.sessionId);
     return snapshot;
@@ -248,7 +253,7 @@ export function createLearningTools(
           }
           const references = input.evidenceIds.map((id) => {
             const found = evidence.get(id);
-            if (!found) {
+            if (!found || !offeredEvidence.has(id)) {
               throw new ToolInputError(
                 '引用不属于当前可用证据。',
                 'evidenceIds',
@@ -408,6 +413,16 @@ export function createLearningTools(
     return null;
   }
   return {
+    observeContext(context: ContextSnapshot): void {
+      for (const message of context.messages) {
+        for (const item of evidenceItems(message) ?? []) {
+          const id = evidenceId(item);
+          if (id && evidence.has(id)) {
+            offeredEvidence.add(id);
+          }
+        }
+      }
+    },
     registry: createToolRegistry(definitions),
     refresh,
     evidenceFragments: () =>

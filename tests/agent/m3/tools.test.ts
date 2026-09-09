@@ -17,8 +17,8 @@ function setup(action: 'start' | 'continue' = 'start') {
   const scope = { userId: 'u', sessionId: session.id, requestId: 'r', action };
   const tools = createLearningTools(business, scope);
   let calls = 0;
-  const execute = (name: string, argumentsValue: unknown) =>
-    tools.registry.execute(
+  const execute = async (name: string, argumentsValue: unknown, offer = true) => {
+    const observation = await tools.registry.execute(
       {
         callId: String(++calls),
         name,
@@ -31,8 +31,23 @@ function setup(action: 'start' | 'continue' = 'start') {
         signal: new AbortController().signal,
       },
     );
+    if (offer && name === 'search_evidence') {
+      tools.observeContext({ system: '', tools: [], messages: [{ role: 'tool', observation }] });
+    }
+    return observation;
+  };
   return { business, session, tools, execute };
 }
+
+test('retrieved evidence cannot be saved until it is offered to the model', async () => {
+  const f = setup();
+  const observation = await f.execute('search_evidence', { query: 'Agent' }, false);
+  const step = { kind: 'explanation', content: 'Fact', evidenceIds: [demoEvidenceId] };
+  assert.equal((await f.execute('save_step', step)).result.status, 'invalid_input');
+  assert.equal(f.tools.refresh().nextSequence, 0);
+  f.tools.observeContext({ system: '', tools: [], messages: [{ role: 'tool', observation }] });
+  assert.equal((await f.execute('save_step', step)).result.status, 'success');
+});
 test('rejects trusted-field injection, unknown parameters, forged evidence and unearned completion', async () => {
   const f = setup();
   assert.equal(

@@ -2,6 +2,7 @@ import {
   freezeData,
   ModelProtocolError,
   type ContextBuilder,
+  type ContextSnapshot,
   type BusinessFacts,
   type ToolExecutionObservation,
   type EventSink,
@@ -19,6 +20,7 @@ import { ContextOverflow } from './context.js';
 import { resolveLimits, repetitionKey, waitForModel, type RuntimeLimits } from './limits.js';
 
 export interface RuntimeDependencies {
+  readonly onContext?: (context: ContextSnapshot) => void;
   readonly finalReason?: (state: RuntimeTaskState) => TerminationReason;
   // Called only after a successful tool and snapshot refresh, before another tool/model.
   readonly afterToolReason?: (state: RuntimeTaskState) => TerminationReason | null;
@@ -137,6 +139,7 @@ export async function runTask(
       if (beforeModel) {
         return finish(beforeModel);
       }
+      dependencies.onContext?.(modelInput);
       const modelController = new AbortController();
       const modelSignal = AbortSignal.any([taskSignal, modelController.signal]);
       const modelTimer = setTimeout(() => modelController.abort(), limits.modelTimeoutMs);
@@ -267,6 +270,9 @@ export async function runTask(
     return finish('round_limit');
   } catch (error) {
     if (error instanceof ContextOverflow) {
+      if (error.budget) {
+        emit({ type: 'context_overflow', taskId: input.taskId, round, budget: error.budget });
+      }
       return finish('context_overflow');
     }
     return finish('runtime_error');

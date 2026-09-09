@@ -4,9 +4,18 @@ import {
   type ContextSnapshot,
   type TaskMessage,
   type ContextFragment,
+  type ContextBudgetReport,
 } from '../contracts.js';
+import { selectEvidence } from '../context/evidence-selection.js';
 
-export class ContextOverflow extends Error {}
+export class ContextOverflow extends Error {
+  constructor(
+    message = 'Required context exceeds input budget',
+    readonly budget?: ContextBudgetReport,
+  ) {
+    super(message);
+  }
+}
 export type TokenEstimator = (value: unknown) => number;
 export interface ContextOptions {
   system?: string;
@@ -116,18 +125,50 @@ export function createContextBuilder(options: ContextOptions = {}): ContextBuild
         }
       }
     }
+    const estimatedBeforeEvidenceSelection = cost();
+    const evidenceSelection = selectEvidence(groups, cost, inputLimit);
     const estimatedInput = cost();
+    const budget: ContextBudgetReport = {
+      estimatedInput,
+      inputLimit,
+      estimatedBeforeEvidenceSelection,
+      reservedOutput: output,
+      reservedProtocol: protocol,
+      estimatorKind: options.estimate ? 'injected' : 'utf8_bytes_conservative',
+      componentsAreApproximate: true,
+      components: {
+        system: estimate(system),
+        tools: estimate(tools),
+        facts: estimate(state.facts ?? null),
+        fragments: estimate(fragments),
+        retrievalResults: estimate(
+          groups
+            .flat()
+            .filter(
+              (message) =>
+                message.role === 'tool' && message.observation.toolName === 'search_evidence',
+            ),
+        ),
+        otherMessages: estimate(
+          groups
+            .flat()
+            .filter(
+              (message) =>
+                message.role !== 'tool' || message.observation.toolName !== 'search_evidence',
+            ),
+        ),
+        messageOverhead: groups.flat().length * 64,
+      },
+      evidenceSelection,
+      removed,
+      retained: [...retained, ...fragments.map((item) => item.id)],
+    };
     if (estimatedInput > inputLimit) {
-      throw new ContextOverflow('Required context exceeds input budget');
+      throw new ContextOverflow('Required context exceeds input budget', budget);
     }
     const result = structuredClone({
       ...snapshot(),
-      budget: {
-        estimatedInput,
-        inputLimit,
-        removed,
-        retained: [...retained, ...fragments.map((item) => item.id)],
-      },
+      budget,
     });
     // Tools remain the exact immutable collection selected by the registry.
     return freezeData({ ...result, tools });

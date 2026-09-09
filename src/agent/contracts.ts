@@ -109,12 +109,30 @@ export interface ContextFragment {
   readonly facts?: BusinessFacts;
 }
 export interface ContextBudgetReport {
+  readonly estimatedBeforeEvidenceSelection?: number;
+  readonly reservedOutput?: number;
+  readonly reservedProtocol?: number;
+  readonly estimatorKind?: 'utf8_bytes_conservative' | 'injected';
+  readonly components?: Readonly<Record<string, number>>;
+  readonly componentsAreApproximate?: boolean;
+  readonly evidenceSelection?: readonly EvidenceSelectionReport[];
   readonly estimatedInput: number;
   readonly inputLimit: number;
   readonly removed: readonly string[];
   readonly retained: readonly string[];
 }
+export interface EvidenceSelectionReport {
+  readonly callId: string;
+  readonly selected: string[];
+  readonly skipped: { id: string; reason: 'item_too_large' | 'total_budget' }[];
+}
 export type AgentEvent =
+  | {
+      readonly type: 'context_overflow';
+      readonly taskId: string;
+      readonly round: number;
+      readonly budget: ContextBudgetReport;
+    }
   | { readonly type: 'step_saved'; readonly taskId: string; readonly stepId: string }
   | {
       readonly type: 'model_delta';

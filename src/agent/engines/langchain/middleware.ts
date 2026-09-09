@@ -147,6 +147,9 @@ export function createExecution(
       try {
         context = dependencies.buildContext(state(), descriptions);
       } catch (error) {
+        if (error instanceof ContextOverflow && error.budget) {
+          emit({ type: 'context_overflow', taskId: input.taskId, round, budget: error.budget });
+        }
         stop(error instanceof ContextOverflow ? 'context_overflow' : 'runtime_error');
         throw error;
       }
@@ -155,6 +158,7 @@ export function createExecution(
       }
       check();
       const messages = langchainMessages(context);
+      dependencies.onContext?.(context);
       modelDeadline = performance.now() + limits.modelTimeoutMs;
       const modelTimer = setTimeout(() => stop('model_timeout'), limits.modelTimeoutMs);
       acceptingDeltas = true;

@@ -206,6 +206,7 @@ export function createLearningRunner(
         {
           tools: tools.registry,
           buildContext: context,
+          onContext: tools.observeContext,
           ...(options.events ? { events: options.events } : {}),
           ...(options.limits ? { limits: options.limits } : {}),
           refreshFacts: () => snapshotFacts(tools.refresh()),
