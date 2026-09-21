@@ -4,6 +4,7 @@ import type { AgentBusinessPort, LearningSnapshot } from '../learning/business-p
 import type { JsonValue } from '../../business/shared/contracts.js';
 import type { ContextSnapshot, TaskScope, ToolResult } from '../contracts.js';
 import { evidenceId, evidenceItems } from '../context/evidence-selection.js';
+import { uniqueEvidence } from '../context/projection.js';
 import { createToolRegistry, ToolInputError, type ToolDefinition } from './tools.js';
 import { ToolError } from './tool-errors.js';
 import {
@@ -29,13 +30,16 @@ export function createLearningTools(
   let wroteCompletion = false;
   let snapshot = business.context.getSession(scope.userId, scope.sessionId);
   function addEvidence(items: readonly Evidence[]): void {
+    uniqueEvidence([...evidence.values(), ...items]);
     for (const item of items) {
       evidence.set(item.documentVersionId + ':' + item.chunkId, structuredClone(item));
     }
   }
   addEvidence(snapshot.currentStep?.references ?? []);
-  for (const id of evidence.keys()) {
-    offeredEvidence.add(id);
+  if (scope.action === 'submit_answer') {
+    for (const id of evidence.keys()) {
+      offeredEvidence.add(id);
+    }
   }
   function refresh(): LearningSnapshot {
     snapshot = business.context.getSession(scope.userId, scope.sessionId);
@@ -414,6 +418,12 @@ export function createLearningTools(
   }
   return {
     observeContext(context: ContextSnapshot): void {
+      for (const fragment of context.fragments ?? []) {
+        const id = evidenceId(fragment.data);
+        if (fragment.source === 'evidence' && id && evidence.has(id)) {
+          offeredEvidence.add(id);
+        }
+      }
       for (const message of context.messages) {
         for (const item of evidenceItems(message) ?? []) {
           const id = evidenceId(item);
@@ -429,7 +439,7 @@ export function createLearningTools(
       [...evidence.entries()].map(([id, item]) => ({
         id,
         source: 'evidence' as const,
-        required: true,
+        required: scope.action === 'submit_answer',
         data: jsonData({ evidenceId: id, ...item }),
       })),
     savedSteps,

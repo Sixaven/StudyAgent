@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { routeChat, routingTopics } from '../../../src/agent/chat/routing/router.js';
+import { routeChat, routingTopics, callChatModel } from '../../../src/agent/chat/routing/router.js';
 import { chatFixture } from '../../support/chat-api.js';
 import { openBusinessSystem } from '../../../src/bootstrap/business.js';
 import type { LearningSnapshot } from '../../../src/agent/learning/business-port.js';
@@ -9,11 +9,93 @@ import { createChatScript } from '../../../fixtures/agent/chat-script.js';
 import { createChatReadUnit, openChatApi } from '../../../src/bootstrap/chat/api.js';
 import { setTimeout } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
-import { buildRoutingContext, chatModelContext } from '../../../src/agent/chat/routing/context.js';
+import {
+  buildRoutingContext,
+  chatModelContext,
+  followUpModelContext,
+} from '../../../src/agent/chat/routing/context.js';
+import { demoEvidence } from '../../../fixtures/agent/scenarios.js';
+import { createLearningFake } from '../../../scripts/support/agent/learning-fake.js';
 import { contextBudget } from '../../../src/agent/context/budget.js';
 import type { ChatTurnContext } from '../../../src/application/chat/services/execution.js';
 import type { Model } from '../../../src/agent/contracts.js';
 import { createScriptEngine } from '../../../fixtures/agent/langchain/script.js';
+
+test('follow-up skips three oversized candidates, deduplicates sources and reports an honest empty budget', async () => {
+  const huge = Array.from({ length: 3 }, (_, index) => ({
+    ...demoEvidence,
+    chunkId: 'huge-' + index,
+    text: 'x'.repeat(20000),
+  }));
+  const conversation = {
+    text: 'Explain',
+    current: null,
+    pending: null,
+    history: [{ role: 'user' as const, text: 'old'.repeat(3000) }],
+    historyTruncated: false,
+  };
+  const candidates = [...huge, demoEvidence, structuredClone(demoEvidence)];
+  const before = structuredClone(candidates);
+  const selected = followUpModelContext('Answer with evidence', conversation, candidates, 3000);
+  assert.deepEqual(selected.evidence, [demoEvidence]);
+  assert.deepEqual(candidates, before);
+  assert.equal(selected.context.budget.evidenceSelection[0]!.skipped.length, 3);
+  assert.ok(selected.context.budget.estimatedInput <= 3000);
+  assert.ok(selected.context.budget.removed.length);
+  const empty = followUpModelContext('Answer', { ...conversation, history: [] }, huge, 3000);
+  assert.equal(empty.evidence.length, 0);
+  assert.ok(empty.context.budget.estimatedInput <= 3000);
+  const overflow = followUpModelContext(
+    'Answer',
+    { ...conversation, text: 'question'.repeat(2000) },
+    [demoEvidence],
+    3000,
+  );
+  let calls = 0;
+  await assert.rejects(
+    callChatModel(
+      async () => {
+        calls += 1;
+        return { kind: 'final', text: 'unexpected' };
+      },
+      overflow.context,
+      new AbortController().signal,
+      undefined,
+      3000,
+    ),
+    (error: unknown) => error instanceof ChatExecutionError && error.code === 'context_overflow',
+  );
+  assert.equal(calls, 0);
+});
+
+test('routing previews a long step by Unicode code points without changing the business body', () => {
+  const business = createLearningFake();
+  const session = business.sessions.start({
+    userId: 'u',
+    topicId: 'agent',
+    originalRequest: 'Agent',
+    availableMinutes: 20,
+    goal: 'Learn',
+    operationId: 's',
+  });
+  const content = '🙂'.repeat(2000);
+  business.steps.append({
+    userId: 'u',
+    sessionId: session.id,
+    operationId: 'q',
+    sequence: 0,
+    kind: 'question',
+    content,
+    assessmentLevel: 1,
+    references: [demoEvidence],
+  });
+  const snapshot = business.context.getSession('u', session.id);
+  const context = buildRoutingContext(snapshot, 'Agent', undefined, 11264);
+  assert.equal(Array.from(context.current!.step!.content).length, 400);
+  assert.equal(context.current!.step!.contentTruncated, true);
+  assert.equal(snapshot.currentStep!.content, content);
+  assert.doesNotMatch(JSON.stringify(context), /demo-v1/);
+});
 
 test('routing candidates are bounded and teach separate canonical topic and learning goal', async () => {
   const topic = { id: 'mcp', name: 'MCP', aliases: ['模型上下文协议'], parentId: null };

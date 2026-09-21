@@ -1,6 +1,32 @@
 import type { JsonValue } from '../../business/shared/contracts.js';
 import type { EvidenceSelectionReport, TaskMessage } from '../contracts.js';
 
+/** Greedy whole-item selection shared by tool results and independent follow-ups. */
+export function selectCompleteItems<T>(
+  items: readonly T[],
+  fits: (selected: readonly T[]) => boolean,
+  identify: (item: T) => string,
+  limit = Infinity,
+  fitsAlone: (item: T) => boolean = (item) => fits([item]),
+) {
+  const selected: T[] = [];
+  const skipped: EvidenceSelectionReport['skipped'] = [];
+  for (const item of items) {
+    if (selected.length >= limit) {
+      skipped.push({ id: identify(item), reason: 'count_limit' });
+    } else if (fits([...selected, item])) {
+      selected.push(item);
+    } else {
+      skipped.push({
+        id: identify(item),
+        reason: fitsAlone(item) ? 'total_budget' : 'item_too_large',
+      });
+    }
+  }
+  fits(selected);
+  return { selected, skipped };
+}
+
 export function evidenceItems(message: TaskMessage): readonly JsonValue[] | null {
   if (message.role !== 'tool' || message.observation.toolName !== 'search_evidence') {
     return null;
@@ -77,15 +103,15 @@ export function selectEvidence(
   }
   const reports: EvidenceSelectionReport[] = [];
   for (const candidate of candidates) {
-    const selected: JsonValue[] = [];
-    const report: EvidenceSelectionReport = { callId: candidate.callId, selected: [], skipped: [] };
-    for (const item of candidate.items) {
-      candidate.group[candidate.index] = project(candidate.message, [...selected, item]);
-      const id = evidenceId(item) ?? 'unidentified';
-      if (cost() <= inputLimit) {
-        selected.push(item);
-        report.selected.push(id);
-      } else {
+    const selection = selectCompleteItems(
+      candidate.items,
+      (selected) => {
+        candidate.group[candidate.index] = project(candidate.message, selected);
+        return cost() <= inputLimit;
+      },
+      (item) => evidenceId(item) ?? 'unidentified',
+      Infinity,
+      (item) => {
         // Measure against the empty batch skeleton to distinguish an oversized item
         // from contention with evidence already selected in this or another result.
         const previous = candidates.map((entry) => entry.group[entry.index]!);
@@ -93,15 +119,18 @@ export function selectEvidence(
           entry.group[entry.index] = project(entry.message, []);
         }
         candidate.group[candidate.index] = project(candidate.message, [item]);
-        const reason = cost() > inputLimit ? 'item_too_large' : 'total_budget';
+        const fits = cost() <= inputLimit;
         for (const [index, entry] of candidates.entries()) {
           entry.group[entry.index] = previous[index]!;
         }
-        report.skipped.push({ id, reason });
-      }
-      candidate.group[candidate.index] = project(candidate.message, selected);
-    }
-    reports.push(report);
+        return fits;
+      },
+    );
+    reports.push({
+      callId: candidate.callId,
+      selected: selection.selected.map((item) => evidenceId(item) ?? 'unidentified'),
+      skipped: selection.skipped,
+    });
   }
   return reports;
 }

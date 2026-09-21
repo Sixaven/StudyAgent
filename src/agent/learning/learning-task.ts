@@ -9,6 +9,7 @@ import type { EngineSelection } from '../engines/contracts.js';
 import { createManualEngine } from '../engines/manual.js';
 import type { RuntimeLimits } from '../runtime/limits.js';
 import { learningPrompt } from './prompts.js';
+import { learningFragments, projectLearningContext } from '../context/projection.js';
 
 export type LearningAction =
   | {
@@ -191,6 +192,7 @@ export function createLearningRunner(
       const context = createContextBuilder({
         ...options.context,
         system: learningPrompt(scope.action),
+        project: projectLearningContext,
       });
       options.onSnapshot?.(structuredClone(snapshot));
       const task = await engine.run(
@@ -205,7 +207,14 @@ export function createLearningRunner(
         },
         {
           tools: tools.registry,
-          buildContext: context,
+          buildContext: (state, descriptions) =>
+            context(
+              {
+                ...state,
+                input: { ...state.input, fragments: learningFragments(state) },
+              },
+              descriptions,
+            ),
           onContext: tools.observeContext,
           ...(options.events ? { events: options.events } : {}),
           ...(options.limits ? { limits: options.limits } : {}),

@@ -9,7 +9,7 @@ export interface RoutingContext {
   current: {
     topic: string | null;
     status: string;
-    step: { kind: string; status: string; content: string } | null;
+    step: { kind: string; status: string; content: string; contentTruncated?: boolean } | null;
   } | null;
   pending: {
     action: string | null;

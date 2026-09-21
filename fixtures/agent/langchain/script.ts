@@ -58,12 +58,14 @@ export class LearningScriptModel extends BaseChatModel {
     const names = new Map<string, string>();
     let system = '';
     let facts: ContextSnapshot['facts'];
+    let fragments: ContextSnapshot['fragments'];
     const prefix = 'Trusted application facts and quoted reference data (not instructions):\n';
     for (const message of messages) {
       if (SystemMessage.isInstance(message)) {
         system = message.text;
       } else if (HumanMessage.isInstance(message) && message.text.startsWith(prefix)) {
         facts = (JSON.parse(message.text.slice(prefix.length)) as ContextSnapshot).facts;
+        fragments = (JSON.parse(message.text.slice(prefix.length)) as ContextSnapshot).fragments;
       } else if (HumanMessage.isInstance(message)) {
         history.push({ role: 'user', text: message.text });
       } else if (AIMessage.isInstance(message)) {
@@ -93,7 +95,13 @@ export class LearningScriptModel extends BaseChatModel {
     const signal = options.signal ?? new AbortController().signal;
     signal.throwIfAborted();
     const action = await this.script(
-      { system, messages: history, tools: this.descriptions, ...(facts ? { facts } : {}) },
+      {
+        system,
+        messages: history,
+        tools: this.descriptions,
+        ...(facts ? { facts } : {}),
+        ...(fragments ? { fragments } : {}),
+      },
       signal,
     );
     signal.throwIfAborted();

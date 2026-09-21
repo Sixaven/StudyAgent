@@ -127,7 +127,7 @@ export interface ContextBudgetReport {
 export interface EvidenceSelectionReport {
   readonly callId: string;
   readonly selected: string[];
-  readonly skipped: { id: string; reason: 'item_too_large' | 'total_budget' }[];
+  readonly skipped: { id: string; reason: 'item_too_large' | 'total_budget' | 'count_limit' }[];
 }
 export type AgentEvent =
   | {

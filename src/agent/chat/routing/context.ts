@@ -3,6 +3,74 @@ import type { RoutingContext } from '../contracts.js';
 import type { LearningSnapshot } from '../../learning/business-port.js';
 import { contextBudget, type BudgetInput } from '../../context/budget.js';
 import type { ContextSnapshot } from '../../contracts.js';
+import type { Evidence } from '../../../business/knowledge/index.js';
+import { selectCompleteItems } from '../../context/evidence-selection.js';
+import { referenceId, uniqueEvidence } from '../../context/projection.js';
+
+export function followUpModelContext(
+  system: string,
+  data: RoutingContext & Record<string, unknown>,
+  candidates: readonly Evidence[],
+  inputBudget: BudgetInput,
+) {
+  const accounting = contextBudget(inputBudget);
+  const items = uniqueEvidence(candidates);
+  const initial = chatModelContext(system, { ...data, evidence: items }, inputBudget);
+  const message = initial.messages[0]!;
+  const payload = JSON.parse(message.role === 'user' ? message.text : '{}') as RoutingContext &
+    Record<string, unknown>;
+  // Freeze the history decision while trying candidates; all candidates share one budget.
+  const make = (selected: readonly Evidence[]): ContextSnapshot => ({
+    system,
+    tools: [],
+    messages: [
+      {
+        role: 'user',
+        text: JSON.stringify({
+          ...payload,
+          evidence: selected,
+          evidenceStatus: selected.length ? 'found' : 'evidence_budget_exceeded',
+        }),
+      },
+    ],
+  });
+  const selection = selectCompleteItems(
+    items,
+    (selected) => accounting.cost(make(selected)) <= accounting.inputLimit,
+    referenceId,
+    3,
+  );
+  const context = make(selection.selected);
+  const report = chatModelContext(
+    system,
+    {
+      ...payload,
+      evidence: selection.selected,
+      evidenceStatus: selection.selected.length ? 'found' : 'evidence_budget_exceeded',
+    },
+    inputBudget,
+  ).budget!;
+  return {
+    evidence: selection.selected,
+    context: {
+      ...context,
+      budget: {
+        ...report,
+        estimatedBeforeTrimming:
+          initial.budget!.estimatedBeforeTrimming ?? initial.budget!.estimatedInput,
+        estimatedBeforeEvidenceSelection: initial.budget!.estimatedInput,
+        removed: initial.budget!.removed,
+        evidenceSelection: [
+          {
+            callId: 'follow_up',
+            selected: selection.selected.map(referenceId),
+            skipped: selection.skipped,
+          },
+        ],
+      },
+    },
+  };
+}
 
 /** Drop optional old history before rejecting an oversized required input. */
 export function chatModelContext(
@@ -67,12 +135,22 @@ export function buildRoutingContext(
         }
       : null;
   const step = snapshot?.currentStep;
+  const preview = Array.from(step?.content ?? '')
+    .slice(0, 400)
+    .join('');
   const context: RoutingContext = {
     current: snapshot
       ? {
           topic: topicName,
           status: snapshot.session.status,
-          step: step ? { kind: step.kind, status: step.status, content: step.content } : null,
+          step: step
+            ? {
+                kind: step.kind,
+                status: step.status,
+                content: preview,
+                contentTruncated: preview !== step.content,
+              }
+            : null,
         }
       : null,
     pending,

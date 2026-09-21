@@ -1,6 +1,6 @@
 # Agent 上下文治理任务
 
-2026-09-16 建立；2026-09-21 更新。状态：M1 已实施，M2/M3 待实施。工程根目录：`D:\VsCode\Project\StudyAgent`。
+2026-09-16 建立；2026-09-21 更新。状态：M1/M2 已实施，M3 待实施。工程根目录：`D:\VsCode\Project\StudyAgent`。
 
 遵循 [Task 编写约定](../task-format.md)。依据：[问题清单](../../agent-context-issues.md)、[核实与方案](../../agent-context-review.md)。原 `context-budget-fix-tasks.md` 已完成，本清单扩展覆盖范围，不修改原任务状态。所有新建文件为拟定位置，实现前核对当时源码；不为本次计划创建空源码文件。
 
@@ -78,15 +78,15 @@ M1 实施记录（2026-09-21）：
 - 模型可见视图、工具适配与两引擎消费逻辑；业务完整数据、工具原始记录及事务不改。
 
 文件与工作清单：
-- [ ] 新建 `src/agent/context/projection.ts`
+- [x] 新建 `src/agent/context/projection.ts`
   实现路由/学习/评价/追问的场景投影和精简写回执；依据步骤身份与保留消息确定正文唯一位置。按版本/切块集中携带证据正文，保留来源与定位；冲突身份不能静默去重。
-- [ ] 修改 `src/agent/learning/learning-task.ts`、`src/agent/tools/learning-tools.ts`
+- [x] 修改 `src/agent/learning/learning-task.ts`、`src/agent/tools/learning-tools.ts`
   将完整 snapshot 与模型 facts 分开；写成功回执仅暴露后续所需字段，保留失败及幂等语义；按场景确定 required 原题依据，保留完整业务快照用于刷新与恢复。不可把删掉正文后的结果直接冒充完整业务 Step。
-- [ ] 修改 `src/agent/runtime/context.ts`、`src/agent/runtime/runtime.ts`、`src/agent/engines/langchain/middleware.ts`
+- [x] 修改 `src/agent/runtime/context.ts`（两引擎已有共用入口，执行循环无需改写）
   仅投影给模型的副本，保留实际调用参数和全部 callId 结果配对；裁掉完整历史组后重新补齐必需正文。同步核对 step_saved 字段提取、写后刷新、保存后取消及交付早停；两引擎共享规则。
-- [ ] 修改 `src/agent/chat/routing/context.ts`、`src/agent/chat/routing/router.ts`
+- [x] 修改 `src/agent/chat/routing/context.ts`、`src/agent/chat/routing/router.ts`
   路由只携带状态和有界步骤预览，标记省略，不携带全部证据正文；明确意图不足时走澄清。提交答案场景保持原题与用户原始答案完整，不复用路由预览作为评价事实。
-- [ ] 修改 `tests/agent/m3/tools.test.ts`、`tests/agent/m3/learning.test.ts`、`tests/agent/context-budget/engines.test.ts`
+- [x] 新建 `tests/agent/context-budget/projection.test.ts`，修改 `fixtures/agent/langchain/script.ts`
   覆盖长讲解保存后出题、提交长答案、裁掉调用组后从事实恢复正文；对照最终模型输入与未改变的原始状态，检查协议配对和两引擎保存事件。
 
 ### AG-CTXFIX-04：统一证据选择并接入独立追问
@@ -100,15 +100,25 @@ M1 实施记录（2026-09-21）：
 - 共用选择器、学习回填与追问；不修改业务切块或历史引用绑定。
 
 文件与工作清单：
-- [ ] 修改 `src/agent/context/evidence-selection.ts`
+- [x] 修改 `src/agent/context/evidence-selection.ts`
   提取可供工具结果与追问复用的完整候选选择能力；先计必需依据与固定骨架，可选候选按序尝试，过大跳过继续考察较小条目。条数上限应用于选中结果，不提前截断合并候选；保持整个证据和定位。
-- [ ] 修改 `src/agent/runtime/context.ts`、`src/agent/chat/routing/context.ts`、`src/agent/chat/runner.ts`
+- [x] 修改 `src/agent/runtime/context.ts`、`src/agent/chat/routing/context.ts`、`src/agent/chat/runner.ts`
   学习与追问使用同一预算能力；整合当前引用和检索结果，消除重复正文；全部可选证据装不下时给出准确预算说明，最小必需输入超限则拒绝。不得将 unavailable 或 evidence_budget_exceeded 伪装 no_evidence。
-- [ ] 修改 `src/agent/tools/learning-tools.ts`、`src/agent/chat/runner.ts`
+- [x] 修改 `src/agent/tools/learning-tools.ts`、`src/agent/chat/runner.ts`
   对齐可引用证据注册范围与模型实际获得的集合；追问仅保存实际提供的依据，保留原题绑定规则，不提交原题答案、不推进学习状态。
-- [ ] 修改 `tests/agent/context-budget/evidence-selection.test.ts`、`tests/agent/chat/routing.test.ts`、`tests/integration/agent-evidence-budget.test.ts`
+- [x] 修改 `tests/agent/chat/routing.test.ts`、`tests/integration/agent-evidence-budget.test.ts`
   覆盖前几条过大而后续小条可用、重复当前引用、长历史与长步骤组合、全部装不下及检索故障；确认持久引用与模型可见证据一致、旧版本引用有效。
 
+M2 实施记录（2026-09-21）：
+
+- 两引擎在已有共用 buildContext 入口应用临时投影；原始工具观察、完整业务快照和写后事件保持原状。写回执仅对模型精简，无需修改 runtime/middleware 的 step_saved 提取逻辑。
+- 保存讲解的参数仍被保留时，facts 指向该 callId；裁掉完整调用组后，从完整事实恢复正文。评价保留完整原题/答案，同一反馈不在参数与事实中重复回填。
+- 当前引用与检索证据按版本/切块去重；正文和定位冲突明确拒绝。评价原题依据 required，其他当前引用允许按预算移除；availableReferenceIds 区分当前可见依据与历史绑定。只有已提供的证据或允许保留的原题依据可以写入引用。
+- 路由只提供最多 400 个 Unicode 码点的步骤预览并标明省略；追问恢复完整当前步骤，独立选择完整证据。三条上限作用于选中结果，允许跳过前三条超大证据后继续选取小条目。
+- 有匹配但全部证据装不下时保存明确预算说明，outcome 使用现有 needs_clarification；不调用追问回答模型、不伪装 no_evidence。检索 unavailable 仍失败，必需输入超限仍 context_overflow；无需新增 UI 契约。
+- 新增 projection.test.ts 集中覆盖双引擎模型输入及原始状态；脚本框架模型补充解析 fragments，忠实呈现实际模型可见输入。SQLite 集成检查确认追问保存的引用与模型所见相同，原会话状态不变。
+- 默认窗口未改变，未调用真实供应商；最终发送保护、供应商错误分类及真实 usage 属于 M3。
+- 已通过 `npm run typecheck`、`npm run format:check`、`npm test`（259/259，新增 9 项并扩展已有 SQLite 集成检查）。
 ## Milestone 3：最终模型请求有保护，故障原因与恢复行为可核对
 
 阶段成果：所有实际模型入口都在发送前按最终输入检查；本地和供应商拒绝可区分，完整学习闭环、取消与恢复保持正确。
