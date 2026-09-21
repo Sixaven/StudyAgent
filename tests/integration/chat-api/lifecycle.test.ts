@@ -12,6 +12,84 @@ import { createChatScript } from '../../../fixtures/agent/chat-script.js';
 import { openChatApi, createChatReadUnit } from '../../../src/bootstrap/chat/api.js';
 import { openBusinessSystem } from '../../../src/bootstrap/business.js';
 import type { TaskSnapshot } from '../../../src/infrastructure/http/chat/dto.js';
+import { createChatModel } from '../../../src/infrastructure/models/chat-model.js';
+import { createLangChainChatModel } from '../../../src/infrastructure/models/langchain/model.js';
+import { createManualEngine } from '../../../src/agent/engines/manual.js';
+import { createLangChainEngine } from '../../../src/agent/engines/langchain/engine.js';
+import { loadModelConfig } from '../../../src/infrastructure/models/model-config.js';
+
+for (const name of ['manual', 'langchain'] as const) {
+  for (const stage of ['route', 'learning', 'follow_up'] as const) {
+    test(`${name}: native ${stage} provider overflow is correlated and keeps retry policy`, async () => {
+      const config = loadModelConfig();
+      const records: ContextDiagnostic[] = [];
+      let requests = 0;
+      const options = {
+        environment: { [config.apiKeyEnv]: 'test-only' },
+        fetch: (async (_url, init) => {
+          requests += 1;
+          const body = JSON.parse(String(init?.body));
+          const route = String(body.messages[0].content).includes('CHAT_ROUTER');
+          if (stage !== 'route' && route) {
+            const action =
+              stage === 'follow_up'
+                ? { action: 'follow_up', followUpQuery: 'Agent tools' }
+                : { action: 'start', topic: 'Agent' };
+            return new Response(
+              'data: ' +
+                JSON.stringify({
+                  choices: [
+                    {
+                      index: 0,
+                      delta: { role: 'assistant', content: JSON.stringify(action) },
+                      finish_reason: 'stop',
+                    },
+                  ],
+                }) +
+                '\n\ndata: [DONE]\n\n',
+              { headers: { 'Content-Type': 'text/event-stream' } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              error: { code: 'context_length_exceeded', message: 'private-provider-body' },
+            }),
+            { status: 400 },
+          );
+        }) as typeof fetch,
+      };
+      const engine =
+        name === 'manual'
+          ? createManualEngine(createChatModel(config, options))
+          : createLangChainEngine(createLangChainChatModel(config, options));
+      const f = await baseFixture(engine, 5000, true, {
+        diagnostic: (record) => {
+          records.push(record);
+          throw new Error('logger unavailable');
+        },
+      });
+      try {
+        const accepted = await f.post('学习 Agent');
+        const task = await f.finished(accepted.data.task.taskId);
+        assert.equal(task.status, 'failed');
+        assert.equal(task.reason, 'context_overflow');
+        assert.equal(task.canRetry, false);
+        assert.equal(requests, stage === 'route' ? 1 : 2);
+        const record = records.find(
+          (item) => item.outcome === 'overflow' && item.rejectionSource === 'provider',
+        )!;
+        assert.ok(record);
+        assert.equal(record.stage, stage);
+        assert.equal(record.taskId, task.taskId);
+        assert.equal(record.requestId, accepted.requestId);
+        assert.equal(record.runtimeTaskId !== null, stage === 'learning');
+        assert.doesNotMatch(JSON.stringify({ task, records }), /private-provider-body|test-only/);
+      } finally {
+        await f.close();
+      }
+    });
+  }
+}
 
 async function control(
   base: string,

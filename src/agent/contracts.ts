@@ -131,6 +131,12 @@ export interface EvidenceSelectionReport {
 }
 export type AgentEvent =
   | {
+      readonly type: 'model_request';
+      readonly taskId: string;
+      readonly round: number;
+      readonly diagnostic: import('./context/diagnostics.js').ModelRequestDiagnostic;
+    }
+  | {
       readonly type: 'context_overflow';
       readonly taskId: string;
       readonly round: number;

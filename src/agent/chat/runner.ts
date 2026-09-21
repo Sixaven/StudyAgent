@@ -2,7 +2,11 @@ import { BusinessError } from '../../business/shared/contracts.js';
 import { ChatExecutionError } from '../../application/chat/contracts.js';
 import type { Evidence } from '../../business/knowledge/index.js';
 import { contextBudget } from '../context/budget.js';
-import { emitContextDiagnostic, type ContextDiagnostic } from '../context/diagnostics.js';
+import {
+  emitContextDiagnostic,
+  type ContextDiagnostic,
+  type ModelRequestDiagnostic,
+} from '../context/diagnostics.js';
 import type { ContextBudgetReport, Model } from '../contracts.js';
 import type { AgentEngine } from '../engines/contracts.js';
 import { createManualEngine } from '../engines/manual.js';
@@ -32,6 +36,7 @@ export function createChatRunner(
       overflow: boolean,
       runtimeTaskId: string | null = null,
       round = 1,
+      request?: ModelRequestDiagnostic,
     ) => {
       emitContextDiagnostic(hooks.diagnostic, {
         requestId: task.requestId,
@@ -44,6 +49,7 @@ export function createChatRunner(
         outcome: overflow ? 'overflow' : 'built',
         rejectionSource: overflow ? 'local' : null,
         budget: report,
+        ...(request ?? {}),
       });
     };
     const targetSessionId = task.kind === 'retry' ? (task.action?.sessionId ?? null) : sessionId;
@@ -73,7 +79,7 @@ export function createChatRunner(
             budget,
             candidates ?? undefined,
             conversation,
-            (report, overflow) => diagnostic('route', report, overflow),
+            (report, overflow, request) => diagnostic('route', report, overflow, null, 1, request),
           );
     signal.throwIfAborted();
     if (task.kind !== 'retry' && (action.action === 'start' || action.action === 'switch_topic')) {
@@ -205,7 +211,7 @@ export function createChatRunner(
         signal,
         options.modelTimeoutMs,
         budget,
-        (report, overflow) => diagnostic('follow_up', report, overflow),
+        (report, overflow, request) => diagnostic('follow_up', report, overflow, null, 1, request),
       );
       if (reply.kind !== 'final' || !reply.text.trim()) {
         throw new Error('Expected a complete follow-up reply');
@@ -229,7 +235,16 @@ export function createChatRunner(
       ...(options.context ? { context: options.context } : {}),
       ...(options.modelTimeoutMs ? { limits: { modelTimeoutMs: options.modelTimeoutMs } } : {}),
       events(event) {
-        if (event.type === 'context_built' || event.type === 'context_overflow') {
+        if (event.type === 'model_request') {
+          diagnostic(
+            'learning',
+            event.diagnostic.budget,
+            event.diagnostic.outcome === 'overflow',
+            event.taskId,
+            event.round,
+            event.diagnostic,
+          );
+        } else if (event.type === 'context_built' || event.type === 'context_overflow') {
           diagnostic(
             'learning',
             event.budget,

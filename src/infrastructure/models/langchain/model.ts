@@ -1,11 +1,17 @@
 import { ChatOpenAI } from '@langchain/openai';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
-import type { AIMessageChunk } from '@langchain/core/messages';
+import { AIMessageChunk } from '@langchain/core/messages';
 import type { ChatGenerationChunk } from '@langchain/core/outputs';
 import type { Model } from '../../../agent/contracts.js';
 import { ModelProtocolError } from '../../../agent/contracts.js';
 import type { ModelConfig } from '../model-config.js';
 import { langchainMessages, modelAction } from './messages.js';
+import {
+  modelCallScope,
+  withModelCall,
+  modelContextOverflow,
+} from '../../../agent/context/diagnostics.js';
+import { checkRequest, rejectResponse, reportUsage } from '../request-context.js';
 
 // Chat Completions streams can close cleanly at HTTP level before the model has
 // finished. Require its finish marker before allowing createAgent to run tools.
@@ -35,16 +41,36 @@ class CompleteChatModel extends ChatOpenAI {
 
   async *_streamResponseChunks(...args: Parameters<ChatOpenAI['_streamResponseChunks']>) {
     let finished = false;
-    for await (const chunk of super._streamResponseChunks(...args)) {
-      const reason =
-        chunk.generationInfo?.finish_reason ?? chunk.message.response_metadata.finish_reason;
-      if (reason) {
-        finished = true;
+    let usage: unknown = null;
+    const scope = { ...modelCallScope.getStore() };
+    const iterator = super._streamResponseChunks(...args);
+    try {
+      while (true) {
+        const next = await withModelCall(scope, () => iterator.next());
+        if (next.done) {
+          break;
+        }
+        const chunk = next.value;
+        if (AIMessageChunk.isInstance(chunk.message) && chunk.message.usage_metadata) {
+          usage = chunk.message.usage_metadata;
+        }
+        const reason =
+          chunk.generationInfo?.finish_reason ?? chunk.message.response_metadata.finish_reason;
+        if (reason) {
+          finished = true;
+        }
+        yield chunk;
       }
-      yield chunk;
-    }
-    if (!finished) {
-      throw new ModelProtocolError('Model stream ended without finish reason');
+      if (!finished) {
+        throw new ModelProtocolError('Model stream ended without finish reason');
+      }
+    } catch (error) {
+      throw modelContextOverflow(error) ?? error;
+    } finally {
+      await iterator.return?.(undefined);
+      if (finished && scope.requestBudget) {
+        withModelCall(scope, () => reportUsage(usage, scope.requestBudget!));
+      }
     }
   }
 }
@@ -65,10 +91,23 @@ export function createLangChainChatModel(
     timeout: config.modelTimeoutMs,
     maxRetries: 0,
     streaming: true,
-    streamUsage: false,
+    streamUsage: true,
     useResponsesApi: false,
     modelKwargs: config.thinking === null ? {} : { thinking: { type: config.thinking } },
-    configuration: { baseURL: config.baseUrl, ...(options.fetch ? { fetch: options.fetch } : {}) },
+    configuration: {
+      baseURL: config.baseUrl,
+      fetch: async (target, init) => {
+        if (typeof init?.body !== 'string') {
+          throw new Error('Expected serialized model request');
+        }
+        const budget = checkRequest(config, JSON.parse(init.body));
+        const response = await (options.fetch ?? fetch)(target, init);
+        if (!response.ok) {
+          return rejectResponse(response, budget);
+        }
+        return response;
+      },
+    },
   });
 }
 

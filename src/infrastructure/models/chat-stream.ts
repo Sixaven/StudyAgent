@@ -7,6 +7,7 @@ export async function readChatStream(
   response: Response,
   signal: AbortSignal,
   onDelta?: (text: string) => void,
+  onUsage?: (usage: unknown) => void,
 ): Promise<ModelAction> {
   if (!response.body) {
     throw new ModelProtocolError('Missing response body');
@@ -48,6 +49,9 @@ export async function readChatStream(
     }
     if (!chunk || !Array.isArray(chunk.choices) || chunk.error) {
       throw new ModelProtocolError('Invalid response envelope');
+    }
+    if (chunk.usage) {
+      onUsage?.(chunk.usage);
     }
     if (chunk.choices.length === 0) {
       return; // Compatible APIs may send a final usage-only frame.

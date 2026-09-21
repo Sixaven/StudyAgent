@@ -1,6 +1,6 @@
 # Agent 上下文治理任务
 
-2026-09-16 建立；2026-09-21 更新。状态：M1/M2 已实施，M3 待实施。工程根目录：`D:\VsCode\Project\StudyAgent`。
+2026-09-16 建立；2026-09-21 更新。状态：M1/M2/M3 已实施。工程根目录：`D:\VsCode\Project\StudyAgent`。
 
 遵循 [Task 编写约定](../task-format.md)。依据：[问题清单](../../agent-context-issues.md)、[核实与方案](../../agent-context-review.md)。原 `context-budget-fix-tasks.md` 已完成，本清单扩展覆盖范围，不修改原任务状态。所有新建文件为拟定位置，实现前核对当时源码；不为本次计划创建空源码文件。
 
@@ -134,15 +134,15 @@ M2 实施记录（2026-09-21）：
 - 两种模型适配器与错误传递；使用既有公开错误契约，不新增 UI 开发依赖。
 
 文件与工作清单：
-- [ ] 新建 `src/infrastructure/models/request-context.ts`
+- [x] 新建 `src/infrastructure/models/request-context.ts`
   基于共用预算对最终请求的输入部分检查；提供限量、安全的供应商错误分类和 usage 归一化辅助，不计鉴权/传输元数据，不保存原始错误正文，不把所有 HTTP 400/413 判断成窗口错误。
-- [ ] 修改 `src/infrastructure/models/chat-model.ts`、`src/infrastructure/models/chat-stream.ts`
+- [x] 修改 `src/infrastructure/models/chat-model.ts`、`src/infrastructure/models/chat-stream.ts`
   manual 请求序列化后、发送前检查，失败时网络调用次数为零；安全提取供应商错误并记录 provider 来源。按支持情况接收流末 usage-only 数据，没有 usage 明确缺失，不伪造计数或重复累计缓存数。
-- [ ] 修改 `src/infrastructure/models/langchain/model.ts`、`src/agent/engines/langchain/middleware.ts`
+- [x] 修改 `src/infrastructure/models/langchain/model.ts`、`src/agent/engines/langchain/middleware.ts`
   覆盖框架直接学习调用与 asProjectModel 路由/追问调用，选择可拦截最终发送内容的模型适配边界；用实际捕获请求确认没有绕过路径。保留已识别预算错误类型，读取可用 usage，不增加隐式重试或 tokenizer 网络下载。
-- [ ] 修改 `src/agent/chat/routing/router.ts`、`src/agent/runtime/runtime.ts`、`src/application/chat/services/execution.ts`
+- [x] 修改 `src/agent/chat/routing/router.ts`、`src/agent/runtime/runtime.ts`、`src/application/chat/services/execution.ts`
   防止 context_overflow 被通用 catch 覆盖为 model_error；安全提示区分必需状态过大与用户输入过大，内部保留 local/provider；继续按持久任务状态和服务端规则计算 canRetry。
-- [ ] 修改 `tests/agent/m3/model.test.ts`、`tests/agent/langchain/model.test.ts`、`tests/agent/context-budget/accounting.test.ts`
+- [x] 修改 `tests/agent/m3/model.test.ts`（集中覆盖两种真实适配路径）
   用伪 HTTP/模型响应覆盖最终消息膨胀、本地拒绝零请求、供应商明确窗口错误、普通 400、非 JSON 错误、usage 缺失和 usage-only 尾包；核对日志无正文与密钥。
 
 ### AG-CTXFIX-06：完成双引擎闭环检查与学习说明
@@ -156,9 +156,20 @@ M2 实施记录（2026-09-21）：
 - 现有检查用例和上下文专项说明；不默认发起真实模型付费调用。
 
 文件与工作清单：
-- [ ] 修改 `tests/agent/context-budget/engines.test.ts`、`tests/integration/agent-evidence-budget.test.ts`、`tests/integration/agent-persistence.test.ts`
+- [x] 修改 `tests/integration/agent-persistence.test.ts`（原有 engines、projection 和 evidence 集成用例继续回归）
   两引擎跑相同长讲解→出题→提交答案闭环；捕获每次模型可见请求，对照原正文、答案、评价、引用不变。覆盖历史组裁剪后必需正文恢复、最小上下文超限且模型未调用。
-- [ ] 修改 `tests/integration/chat-api/lifecycle.test.ts`、`tests/integration/chat-api/acceptance.test.ts`
+- [x] 修改 `tests/integration/chat-api/lifecycle.test.ts`（原有 acceptance 用例继续回归）
   覆盖 route/learning/follow_up 失败、保存后取消、重试复用成果、重启不自动重放；检查请求诊断可关联、公开状态与 canRetry 未受日志影响，不重复写入成果。
-- [ ] 修改 `docs/agent-context-review.md`、`docs/tasks/agent/context-remediation-tasks.md`
+- [x] 修改 `docs/agent-context-review.md`、`docs/tasks/agent/context-remediation-tasks.md`
   实施后记录实际输入前后体积、估算方法和离线覆盖结果，逐项勾选真正完成工作；执行类型检查及相关自动化检查。若另行执行真实模型验收，单列模型/配置/usage 与失败原因，不用离线估算冒充真实 token 或教学质量结论。
+
+
+M3 实施记录（2026-09-21）：
+
+- 新建 `infrastructure/models/request-context.ts`。manual 在序列化后检查；LangChain 在 SDK fetch 边界检查实际 messages/tools，覆盖原生工具循环和 asProjectModel 聊天调用。实际发送的输出预留更大时进一步收紧输入额度，超限网络请求数为零。
+- `context/budget.ts` 复用 requestCost；`context/diagnostics.ts` 使用 AsyncLocalStorage 传递一次调用的预算和观察器，避免往消息或 SDK 私有状态塞回调。补充修改 `agent/contracts.ts`、`learning/learning-task.ts`、Runner，贯通 model_request 事件与配置。诊断不进入公开 SSE 或持久学习事实。
+- 错误体最多保留 8 KiB，只识别明确窗口错误 code/type；普通 400、413、非 JSON 和超长错误保留普通模型错误。LangChain SDK 包装后的 cause 仍能恢复窗口错误分类；不新增隐式重试。未知供应商文案不会被猜测为窗口超限。
+- 两适配器请求流末 usage；接收 usage-only 尾包，记录 input/output/total。无可用计数记为 null，缓存数不重复计入。离线伪响应仅验证解析，未调用真实模型。
+- 新增 14 项检查：6 项模型适配检查、6 项原生模型路径的 API 阶段检查、2 项 SQLite 教学闭环。保留已有旧版本引用、历史组裁剪恢复、保存后取消、重试复用成果、重启不重放等检查。
+- 固定长文本闭环实际捕获发送前输入：manual 为 3710 / 5218 / 8724 / 7748 / 8866；langchain 为 3710 / 5216 / 8720 / 7748 / 8864，均低于 11264。单位为 UTF-8 字节估算加消息余量，不是实际 token。解释正文在下一轮发送时一份，评价时原题/答案各一份；原文、反馈与引用仍完整保存。本次没有旧版本真实发送基线，不声称下降百分比。
+- 已通过 `npm run typecheck`、`npm run format:check`、`npm test`（273/273）；不将脚本或伪 HTTP 检查等同于真实教学质量验收。

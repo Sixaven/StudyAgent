@@ -6,6 +6,205 @@ import { join } from 'node:path';
 import { createChatModel, chatMessages } from '../../../src/infrastructure/models/chat-model.js';
 import { loadModelConfig } from '../../../src/infrastructure/models/model-config.js';
 import { ModelProtocolError, type ContextSnapshot } from '../../../src/agent/contracts.js';
+import {
+  withModelCall,
+  type ModelRequestDiagnostic,
+} from '../../../src/agent/context/diagnostics.js';
+import {
+  asProjectModel,
+  createLangChainChatModel,
+} from '../../../src/infrastructure/models/langchain/model.js';
+import { createManualEngine } from '../../../src/agent/engines/manual.js';
+import { createLangChainEngine } from '../../../src/agent/engines/langchain/engine.js';
+import { createContextBuilder } from '../../../src/agent/runtime/context.js';
+import { createToolRegistry } from '../../../src/agent/tools/tools.js';
+import { callChatModel } from '../../../src/agent/chat/routing/router.js';
+import { ChatExecutionError } from '../../../src/application/chat/contracts.js';
+import { contextBudget } from '../../../src/agent/context/budget.js';
+
+for (const engineName of ['manual', 'langchain'] as const) {
+  function adapter(fetcher: typeof fetch, overrides = {}) {
+    const config = { ...loadModelConfig(), ...overrides };
+    const options = { environment: { [config.apiKeyEnv]: 'secret-not-for-logs' }, fetch: fetcher };
+    if (engineName === 'manual') {
+      const model = createChatModel(config, options);
+      return { model, engine: createManualEngine(model) };
+    }
+    const model = createLangChainChatModel(config, options);
+    return { model: asProjectModel(model), engine: createLangChainEngine(model) };
+  }
+
+  test(`${engineName}: final request guard covers native engine and chat, without network`, async () => {
+    let requests = 0;
+    const selected = adapter(
+      async () => {
+        requests += 1;
+        throw new Error('must not send');
+      },
+      { contextTokens: 1600, maxOutputTokens: 512, protocolTokens: 1024 },
+    );
+    const records: ModelRequestDiagnostic[] = [];
+    const result = await selected.engine.run(
+      {
+        taskId: 't',
+        scope: { userId: 'u', sessionId: 's', requestId: 'r', action: 'start' },
+        text: 'hi',
+      },
+      {
+        tools: createToolRegistry([]),
+        buildContext: createContextBuilder(),
+        events: (event) => {
+          if (event.type === 'model_request') {
+            records.push(event.diagnostic);
+          }
+        },
+      },
+    );
+    assert.equal(result.reason, 'context_overflow');
+    assert.equal(requests, 0);
+    assert.equal(records.find((item) => item.outcome === 'overflow')?.rejectionSource, 'local');
+    // Selection accepts a low custom estimate; the actual output reservation at
+    // the request boundary still makes this impossible (512 > remaining total).
+    await assert.rejects(
+      callChatModel(selected.model, context, new AbortController().signal, 1000, {
+        totalTokens: 400,
+        outputTokens: 0,
+        protocolTokens: 0,
+        estimate: () => 1,
+      }),
+      (error) => error instanceof ChatExecutionError && error.code === 'context_overflow',
+    );
+    assert.equal(requests, 0);
+  });
+
+  test(`${engineName}: known provider overflow stays classified, ordinary errors stay ordinary`, async () => {
+    for (const [body, status, overflow] of [
+      [
+        JSON.stringify({ error: { code: 'context_length_exceeded', message: 'private-answer' } }),
+        400,
+        true,
+      ],
+      [JSON.stringify({ error: { type: 'context_window_exceeded' } }), 413, true],
+      [
+        JSON.stringify({ error: { code: 'invalid_parameter', message: 'private-answer' } }),
+        400,
+        false,
+      ],
+      ['private-answer', 413, false],
+      ['x'.repeat(9000), 400, false],
+    ] as const) {
+      let requests = 0;
+      const selected = adapter(async () => {
+        requests += 1;
+        return new Response(body, { status });
+      });
+      const records: ModelRequestDiagnostic[] = [];
+      const result = await selected.engine.run(
+        {
+          taskId: 't',
+          scope: { userId: 'u', sessionId: 's', requestId: 'r', action: 'start' },
+          text: 'private-input',
+        },
+        {
+          tools: createToolRegistry([]),
+          buildContext: createContextBuilder(),
+          events: (event) => {
+            if (event.type === 'model_request') {
+              records.push(event.diagnostic);
+            }
+          },
+        },
+      );
+      assert.equal(result.reason, overflow ? 'context_overflow' : 'model_error');
+      assert.equal(requests, 1);
+      assert.ok(
+        records.some(
+          (item) =>
+            item.outcome === (overflow ? 'overflow' : 'provider_error') &&
+            item.rejectionSource === 'provider',
+        ),
+      );
+      assert.doesNotMatch(
+        JSON.stringify(records),
+        /private-answer|private-input|secret-not-for-logs/,
+      );
+      await assert.rejects(
+        callChatModel(selected.model, context, new AbortController().signal),
+        (error) =>
+          error instanceof ChatExecutionError &&
+          error.code === (overflow ? 'context_overflow' : 'model_error'),
+      );
+    }
+  });
+
+  test(`${engineName}: final wire counts, usage-only tail and missing usage are observable`, async () => {
+    for (const usage of [
+      null,
+      { prompt_tokens: 20, completion_tokens: 5, total_tokens: 25, prompt_cache_hit_tokens: 10 },
+    ]) {
+      const records: ModelRequestDiagnostic[] = [];
+      let wire: Record<string, unknown> = {};
+      const selected = adapter(async (_url, init) => {
+        wire = JSON.parse(String(init?.body));
+        return new Response(
+          frame({ role: 'assistant', content: 'done' }) +
+            frame({}, 'stop') +
+            (usage ? 'data: ' + JSON.stringify({ choices: [], usage }) + '\n\n' : '') +
+            'data: [DONE]\n\n',
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        );
+      });
+      const budget = {
+        totalTokens: 2000,
+        outputTokens: 512,
+        protocolTokens: 100,
+        estimate: () => 7,
+      };
+      // Match the requested reservation to model max_tokens to isolate accounting.
+      const configured = adapter(
+        async (_url, init) => {
+          wire = JSON.parse(String(init?.body));
+          return new Response(
+            frame({ role: 'assistant', content: 'done' }) +
+              frame({}, 'stop') +
+              (usage ? 'data: ' + JSON.stringify({ choices: [], usage }) + '\n\n' : '') +
+              'data: [DONE]\n\n',
+            { headers: { 'Content-Type': 'text/event-stream' } },
+          );
+        },
+        { maxOutputTokens: 512 },
+      );
+      await withModelCall({ budget, diagnostic: (record) => records.push(record) }, () =>
+        configured.model(context, new AbortController().signal),
+      );
+      const checked = records.find((item) => item.outcome === 'checked')!;
+      assert.equal(
+        checked.budget.estimatedInput,
+        contextBudget(budget).requestCost(
+          wire.messages as unknown[],
+          (wire.tools ?? []) as unknown[],
+        ),
+      );
+      assert.equal(checked.budget.inputLimit, 1388);
+      const reported = records.filter((item) => item.outcome === 'usage');
+      assert.equal(reported.length, 1);
+      assert.deepEqual(
+        reported[0]!.usage,
+        usage ? { inputTokens: 20, outputTokens: 5, totalTokens: 25 } : null,
+      );
+      assert.deepEqual(wire.stream_options, { include_usage: true });
+      // Observers cannot interrupt parsing or cause another request.
+      await withModelCall(
+        {
+          diagnostic: () => {
+            throw new Error('logging failed');
+          },
+        },
+        () => selected.model(context, new AbortController().signal),
+      );
+    }
+  });
+}
 
 const context: ContextSnapshot = {
   system: 'Rules',

@@ -1,6 +1,7 @@
 import type { ContextSnapshot, Model } from '../../agent/contracts.js';
 import { readChatStream } from './chat-stream.js';
 import type { ModelConfig } from './model-config.js';
+import { checkRequest, rejectResponse, reportUsage } from './request-context.js';
 
 import { modelMessages, modelTools } from '../../agent/context/budget.js';
 export function chatMessages(context: ContextSnapshot): unknown[] {
@@ -18,30 +19,40 @@ export function createChatModel(
   const request = options.fetch ?? fetch;
   return async (context, signal, onDelta) => {
     const combined = AbortSignal.any([signal, AbortSignal.timeout(config.modelTimeoutMs)]);
+    const body = JSON.stringify({
+      model: config.model,
+      messages: chatMessages(context),
+      stream: true,
+      stream_options: { include_usage: true },
+      temperature: config.temperature,
+      max_tokens: config.maxOutputTokens,
+      ...(config.thinking === null ? {} : { thinking: { type: config.thinking } }),
+      ...(context.tools.length
+        ? {
+            tools: modelTools(context),
+            tool_choice: 'auto',
+          }
+        : {}),
+    });
+    const budget = checkRequest(config, JSON.parse(body));
+    combined.throwIfAborted();
     const response = await request(config.baseUrl.replace(/\/$/, '') + '/chat/completions', {
       method: 'POST',
       signal: combined,
       redirect: 'error',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-      body: JSON.stringify({
-        model: config.model,
-        messages: chatMessages(context),
-        stream: true,
-        temperature: config.temperature,
-        max_tokens: config.maxOutputTokens,
-        ...(config.thinking === null ? {} : { thinking: { type: config.thinking } }),
-        ...(context.tools.length
-          ? {
-              tools: modelTools(context),
-              tool_choice: 'auto',
-            }
-          : {}),
-      }),
+      body,
     });
     if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error('Model HTTP request failed (' + response.status + ')');
+      return rejectResponse(response, budget);
     }
-    return readChatStream(response, combined, onDelta);
+    let usage: unknown = null;
+    try {
+      return await readChatStream(response, combined, onDelta, (value) => {
+        usage = value;
+      });
+    } finally {
+      reportUsage(usage, budget);
+    }
   };
 }

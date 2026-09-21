@@ -20,6 +20,7 @@ import {
 import type { EngineDependencies } from '../contracts.js';
 import { resolveLimits, repetitionKey, waitForModel } from '../../runtime/limits.js';
 import { ContextOverflow } from '../../runtime/context.js';
+import { withModelCall, modelContextOverflow } from '../../context/diagnostics.js';
 import {
   langchainMessages,
   modelAction,
@@ -164,12 +165,21 @@ export function createExecution(
       acceptingDeltas = true;
       try {
         const response = await waitForModel(
-          Promise.resolve(
-            handler({
-              ...request,
-              messages: messages.slice(1),
-              systemMessage: new SystemMessage(context.system),
-            }),
+          withModelCall(
+            {
+              budget: dependencies.modelBudget,
+              diagnostic: (diagnostic) => {
+                emit({ type: 'model_request', taskId: input.taskId, round, diagnostic });
+              },
+            },
+            () =>
+              Promise.resolve(
+                handler({
+                  ...request,
+                  messages: messages.slice(1),
+                  systemMessage: new SystemMessage(context.system),
+                }),
+              ),
           ),
           signal,
         );
@@ -188,6 +198,10 @@ export function createExecution(
         return response;
       } catch (error) {
         check();
+        if (modelContextOverflow(error)) {
+          stop('context_overflow');
+          throw error;
+        }
         stop(error instanceof ModelProtocolError ? 'model_protocol_error' : 'model_error');
         throw error;
       } finally {

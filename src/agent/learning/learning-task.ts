@@ -207,6 +207,7 @@ export function createLearningRunner(
         },
         {
           tools: tools.registry,
+          ...(options.context ? { modelBudget: options.context } : {}),
           buildContext: (state, descriptions) =>
             context(
               {

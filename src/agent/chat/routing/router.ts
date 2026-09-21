@@ -1,5 +1,10 @@
 import type { Model, ContextSnapshot } from '../../contracts.js';
 import { ModelProtocolError } from '../../contracts.js';
+import {
+  withModelCall,
+  modelContextOverflow,
+  type ModelRequestDiagnostic,
+} from '../../context/diagnostics.js';
 import type { LearningSnapshot } from '../../learning/business-port.js';
 import type { ResolvedChatAction } from '../../../application/chat/contracts.js';
 import { ChatExecutionError } from '../../../application/chat/contracts.js';
@@ -37,7 +42,11 @@ export async function callChatModel(
   signal: AbortSignal,
   timeoutMs = 60_000,
   inputBudget: BudgetInput = {},
-  diagnostic?: (budget: ContextBudgetReport, overflow: boolean) => void,
+  diagnostic?: (
+    budget: ContextBudgetReport,
+    overflow: boolean,
+    request?: ModelRequestDiagnostic,
+  ) => void,
 ) {
   const accounting = contextBudget(inputBudget);
   const estimatedInput = accounting.cost(context);
@@ -60,13 +69,26 @@ export async function callChatModel(
   const combined = AbortSignal.any([signal, controller.signal]);
   try {
     combined.throwIfAborted();
-    const result = await waitForModel(model(context, combined), combined);
+    const result = await waitForModel(
+      withModelCall(
+        {
+          budget: inputBudget,
+          diagnostic: (request) =>
+            diagnostic?.(request.budget, request.outcome === 'overflow', request),
+        },
+        () => model(context, combined),
+      ),
+      combined,
+    );
     combined.throwIfAborted();
     return result;
   } catch (error) {
     signal.throwIfAborted();
     if (controller.signal.aborted) {
       throw new ChatExecutionError('model_timeout');
+    }
+    if (modelContextOverflow(error)) {
+      throw new ChatExecutionError('context_overflow');
     }
     if (error instanceof ModelProtocolError) {
       throw new ChatExecutionError('model_protocol_error');
@@ -86,7 +108,11 @@ export async function routeChat(
   inputBudget?: BudgetInput,
   candidates?: ReturnType<typeof routingTopics>,
   conversation?: RoutingContext,
-  diagnostic?: (budget: ContextBudgetReport, overflow: boolean) => void,
+  diagnostic?: (
+    budget: ContextBudgetReport,
+    overflow: boolean,
+    request?: ModelRequestDiagnostic,
+  ) => void,
 ): Promise<ResolvedChatAction> {
   const clarify: ResolvedChatAction = {
     action: 'clarify',

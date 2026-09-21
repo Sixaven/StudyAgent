@@ -235,7 +235,8 @@ export class ChatExecution {
           model_protocol_error: '模型返回了无效响应，请重新发送消息。',
           model_error: '模型服务调用失败，请稍后再试。',
           model_timeout: '模型响应超时，请稍后再试。',
-          context_overflow: '本次处理的上下文超出限制，请缩短输入或开始新的学习。',
+          context_overflow:
+            '本次处理所需的输入、学习状态或资料超出模型预算，请缩小问题范围；若短输入仍失败，请检查当前学习状态与预算配置。',
         };
         update({
           status,

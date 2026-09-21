@@ -86,10 +86,10 @@ export function contextBudget(input: BudgetInput = {}) {
     }
     return count;
   };
-  const cost = (context: ContextSnapshot) => {
-    const messages = modelMessages(context);
-    return estimate({ messages, tools: modelTools(context) }) + messages.length * 64;
-  };
+  const requestCost = (messages: readonly unknown[], tools: readonly unknown[]) =>
+    estimate({ messages, tools }) + messages.length * 64;
+  const cost = (context: ContextSnapshot) =>
+    requestCost(modelMessages(context), modelTools(context));
   function report(
     context: ContextSnapshot,
     before: number,
@@ -140,5 +140,5 @@ export function contextBudget(input: BudgetInput = {}) {
       retained,
     };
   }
-  return { inputLimit, estimate, cost, report };
+  return { inputLimit, estimate, cost, requestCost, report };
 }

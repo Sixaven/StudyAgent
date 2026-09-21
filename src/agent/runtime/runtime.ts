@@ -17,9 +17,12 @@ import {
 import type { ToolRegistry } from '../tools/tools.js';
 
 import { ContextOverflow } from './context.js';
+import { withModelCall, modelContextOverflow } from '../context/diagnostics.js';
+import type { ContextOptions } from '../context/budget.js';
 import { resolveLimits, repetitionKey, waitForModel, type RuntimeLimits } from './limits.js';
 
 export interface RuntimeDependencies {
+  readonly modelBudget?: ContextOptions;
   readonly onContext?: (context: ContextSnapshot) => void;
   readonly finalReason?: (state: RuntimeTaskState) => TerminationReason;
   // Called only after a successful tool and snapshot refresh, before another tool/model.
@@ -148,16 +151,25 @@ export async function runTask(
       let action: ModelAction;
       try {
         action = await waitForModel(
-          dependencies.model(modelInput, modelSignal, (text) => {
-            if (
-              acceptingDeltas &&
-              !modelSignal.aborted &&
-              !stopReason() &&
-              performance.now() < modelDeadline
-            ) {
-              emit({ type: 'model_delta', taskId: input.taskId, round, text });
-            }
-          }),
+          withModelCall(
+            {
+              budget: dependencies.modelBudget,
+              diagnostic: (diagnostic) => {
+                emit({ type: 'model_request', taskId: input.taskId, round, diagnostic });
+              },
+            },
+            () =>
+              dependencies.model(modelInput, modelSignal, (text) => {
+                if (
+                  acceptingDeltas &&
+                  !modelSignal.aborted &&
+                  !stopReason() &&
+                  performance.now() < modelDeadline
+                ) {
+                  emit({ type: 'model_delta', taskId: input.taskId, round, text });
+                }
+              }),
+          ),
           modelSignal,
         );
       } catch (error) {
@@ -167,6 +179,9 @@ export async function runTask(
         }
         if (modelController.signal.aborted || performance.now() >= modelDeadline) {
           return finish('model_timeout');
+        }
+        if (modelContextOverflow(error)) {
+          return finish('context_overflow');
         }
         return finish(error instanceof ModelProtocolError ? 'model_protocol_error' : 'model_error');
       } finally {

@@ -11,6 +11,12 @@ import { createAgentBusiness } from '../../src/bootstrap/agent/business-adapter.
 import { createLearningRunner } from '../../src/agent/learning/learning-task.js';
 import type { AgentEvent, Model } from '../../src/agent/contracts.js';
 import { createLearningScript } from '../../fixtures/agent/scenarios.js';
+import { createChatModel } from '../../src/infrastructure/models/chat-model.js';
+import { createLangChainChatModel } from '../../src/infrastructure/models/langchain/model.js';
+import { createManualEngine } from '../../src/agent/engines/manual.js';
+import { createLangChainEngine } from '../../src/agent/engines/langchain/engine.js';
+import { loadModelConfig } from '../../src/infrastructure/models/model-config.js';
+import { contextBudget } from '../../src/agent/context/budget.js';
 import {
   persistentSource,
   persistentUser,
@@ -37,6 +43,129 @@ function start() {
     availableMinutes: 20,
     goal: 'Learn tools',
   };
+}
+
+for (const name of ['manual', 'langchain'] as const) {
+  test(`${name}: native wire budgeting preserves a long SQLite learning and evaluation cycle`, async () => {
+    const f = fixture();
+    const system = f.system;
+    try {
+      const evidence = system.knowledge.query.query({
+        requestId: 'inspect',
+        query: 'Agent',
+        intent: 'learning',
+        count: 3,
+      }).evidence[0]!;
+      const evidenceIds = [evidence.documentVersionId + ':' + evidence.chunkId];
+      const explanation = 'LONG_EXPLANATION_' + 'x'.repeat(1800);
+      const question = 'ORIGINAL_QUESTION_' + 'q'.repeat(700);
+      const answer = 'ORIGINAL_ANSWER_' + 'a'.repeat(700);
+      const feedback = 'ORIGINAL_FEEDBACK_' + 'f'.repeat(400);
+      const sequence = [
+        { name: 'search_evidence', args: { query: 'Agent', count: 3 } },
+        { name: 'save_step', args: { kind: 'explanation', content: explanation, evidenceIds } },
+        {
+          name: 'save_step',
+          args: { kind: 'question', content: question, assessmentLevel: 1, evidenceIds },
+        },
+        { name: 'submit_evaluation', args: { result: 'correct', feedback } },
+        {
+          name: 'save_step',
+          args: { kind: 'question', content: 'Next question?', assessmentLevel: 1, evidenceIds },
+        },
+      ];
+      let requests = 0;
+      const events: AgentEvent[] = [];
+      const wireSizes: number[] = [];
+      const config = loadModelConfig();
+      const options = {
+        environment: { [config.apiKeyEnv]: 'test-only' },
+        fetch: (async (_url, init) => {
+          const body = JSON.parse(String(init?.body));
+          const visible = JSON.stringify(body.messages);
+          const cost = contextBudget().requestCost(body.messages, body.tools ?? []);
+          wireSizes.push(cost);
+          assert.ok(cost <= contextBudget().inputLimit);
+          if (requests === 2) {
+            assert.equal(visible.split(explanation).length - 1, 1);
+          }
+          if (requests === 3) {
+            assert.equal(visible.split(question).length - 1, 1);
+            assert.equal(visible.split(answer).length - 1, 1);
+          }
+          const next = sequence[requests++];
+          assert.ok(next);
+          return new Response(
+            'data: ' +
+              JSON.stringify({
+                choices: [
+                  {
+                    index: 0,
+                    delta: {
+                      role: 'assistant',
+                      tool_calls: [
+                        {
+                          index: 0,
+                          id: 'call-' + requests,
+                          type: 'function',
+                          function: { name: next.name, arguments: JSON.stringify(next.args) },
+                        },
+                      ],
+                    },
+                    finish_reason: 'tool_calls',
+                  },
+                ],
+              }) +
+              '\n\ndata: [DONE]\n\n',
+            { headers: { 'Content-Type': 'text/event-stream' } },
+          );
+        }) as typeof fetch,
+      };
+      const engine =
+        name === 'manual'
+          ? createManualEngine(createChatModel(config, options))
+          : createLangChainEngine(createLangChainChatModel(config, options));
+      const runner = createLearningRunner({
+        business: createAgentBusiness(system),
+        engine,
+        events: (event) => events.push(event),
+      });
+      const started = await runner.run(start());
+      assert.equal(started.task?.reason, 'completed');
+      const original = started.snapshot!.currentStep!;
+      assert.equal(original.content, question);
+      assert.deepEqual(original.references, [evidence]);
+      const completed = await runner.run({
+        action: 'submit_answer',
+        userId: persistentUser,
+        requestId: randomUUID(),
+        sessionId: started.snapshot!.session.id,
+        stepId: original.id,
+        answer,
+      });
+      assert.equal(completed.task?.reason, 'completed');
+      const submission = system.learning.context.getSubmission(
+        persistentUser,
+        started.snapshot!.session.id,
+        original.id,
+      )!;
+      assert.equal(submission.answer, answer);
+      assert.match(JSON.stringify(submission), /ORIGINAL_FEEDBACK_/);
+      assert.equal(requests, 5);
+      const checked = events.filter(
+        (event) => event.type === 'model_request' && event.diagnostic.outcome === 'checked',
+      );
+      assert.deepEqual(
+        checked.map((event) =>
+          event.type === 'model_request' ? event.diagnostic.budget.estimatedInput : 0,
+        ),
+        wireSizes,
+      );
+      console.log(`${name} final input estimates (bytes with overhead): ${wireSizes.join(', ')}`);
+    } finally {
+      await system.close();
+    }
+  });
 }
 
 test('Agent persists a question, restores in another process, settles once and retains old evidence', async () => {
