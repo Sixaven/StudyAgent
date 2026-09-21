@@ -109,6 +109,9 @@ export interface ContextFragment {
   readonly facts?: BusinessFacts;
 }
 export interface ContextBudgetReport {
+  readonly estimatedBeforeTrimming?: number;
+  readonly estimateUnit?: 'utf8_bytes_with_overhead' | 'estimator_units';
+  readonly componentsAreAdditive?: boolean;
   readonly estimatedBeforeEvidenceSelection?: number;
   readonly reservedOutput?: number;
   readonly reservedProtocol?: number;

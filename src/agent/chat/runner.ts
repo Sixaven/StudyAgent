@@ -1,6 +1,8 @@
 import { BusinessError } from '../../business/shared/contracts.js';
 import type { Evidence } from '../../business/knowledge/index.js';
-import type { Model } from '../contracts.js';
+import { contextBudget } from '../context/budget.js';
+import { emitContextDiagnostic, type ContextDiagnostic } from '../context/diagnostics.js';
+import type { ContextBudgetReport, Model } from '../contracts.js';
 import type { AgentEngine } from '../engines/contracts.js';
 import { createManualEngine } from '../engines/manual.js';
 import { createLearningRunner, type LearningAction } from '../learning/learning-task.js';
@@ -15,13 +17,33 @@ import { chatLearningBusiness } from './tools.js';
 export function createChatRunner(
   business: ChatBusiness,
   selected: Model | AgentEngine,
-  options: { modelTimeoutMs?: number; context?: ContextOptions } = {},
+  options: { modelTimeoutMs?: number; context?: ContextOptions; modelName?: string } = {},
 ): ChatRun {
   const engine = typeof selected === 'function' ? createManualEngine(selected) : selected;
   const model = engine.model;
-  const budget =
-    (options.context?.totalTokens ?? 16_384) - (options.context?.outputTokens ?? 4096) - 1024;
+  const budget = options.context ?? {};
+  contextBudget(budget);
   return async (task, text, sessionId, hooks, signal, turn) => {
+    const diagnostic = (
+      stage: ContextDiagnostic['stage'],
+      report: ContextBudgetReport,
+      overflow: boolean,
+      runtimeTaskId: string | null = null,
+      round = 1,
+    ) => {
+      emitContextDiagnostic(hooks.diagnostic, {
+        requestId: task.requestId,
+        taskId: task.taskId,
+        runtimeTaskId,
+        stage,
+        round,
+        engine: engine.name,
+        model: options.modelName ?? null,
+        outcome: overflow ? 'overflow' : 'built',
+        rejectionSource: overflow ? 'local' : null,
+        budget: report,
+      });
+    };
     const targetSessionId = task.kind === 'retry' ? (task.action?.sessionId ?? null) : sessionId;
     const snapshot = targetSessionId
       ? business.learning.context.getSession(task.userId, targetSessionId)
@@ -49,6 +71,7 @@ export function createChatRunner(
             budget,
             candidates ?? undefined,
             conversation,
+            (report, overflow) => diagnostic('route', report, overflow),
           );
     signal.throwIfAborted();
     if (task.kind !== 'retry' && (action.action === 'start' || action.action === 'switch_topic')) {
@@ -163,6 +186,7 @@ export function createChatRunner(
         signal,
         options.modelTimeoutMs,
         budget,
+        (report, overflow) => diagnostic('follow_up', report, overflow),
       );
       if (reply.kind !== 'final' || !reply.text.trim()) {
         throw new Error('Expected a complete follow-up reply');
@@ -186,7 +210,15 @@ export function createChatRunner(
       ...(options.context ? { context: options.context } : {}),
       ...(options.modelTimeoutMs ? { limits: { modelTimeoutMs: options.modelTimeoutMs } } : {}),
       events(event) {
-        if (event.type === 'task_started') {
+        if (event.type === 'context_built' || event.type === 'context_overflow') {
+          diagnostic(
+            'learning',
+            event.budget,
+            event.type === 'context_overflow',
+            event.taskId,
+            event.round,
+          );
+        } else if (event.type === 'task_started') {
           hooks.runtime(event.taskId);
         } else if (event.type === 'tool_started') {
           if (event.toolName === 'search_evidence') {

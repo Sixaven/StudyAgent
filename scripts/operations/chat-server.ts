@@ -66,6 +66,10 @@ const api = await openChatApi({
   host: values.host!,
   port: Number(values.port),
   business: { config },
+  diagnostic: (record) => {
+    console.error(JSON.stringify({ type: 'agent_context', ...record }));
+  },
+  modelName: values.mode === 'real' ? modelConfig!.model : 'offline-script',
   ...(engine ? { engine } : {}),
   ...(modelConfig
     ? {
@@ -73,6 +77,7 @@ const api = await openChatApi({
         context: {
           totalTokens: modelConfig.contextTokens,
           outputTokens: modelConfig.maxOutputTokens,
+          protocolTokens: modelConfig.protocolTokens ?? 1024,
         },
       }
     : {}),

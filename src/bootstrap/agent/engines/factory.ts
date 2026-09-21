@@ -36,6 +36,11 @@ export function createConfiguredEngine(
   return {
     engine,
     config,
+    context: {
+      totalTokens: config.contextTokens,
+      outputTokens: config.maxOutputTokens,
+      protocolTokens: config.protocolTokens ?? 1024,
+    },
     label: `${engine.name} / ${mode === 'script' ? 'offline-script' : config.model}`,
   };
 }

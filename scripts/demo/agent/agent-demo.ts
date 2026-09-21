@@ -26,7 +26,11 @@ const agent = createAgent({
     : createScenarioModel(scenario as DemoScenario),
   limits: { modelTimeoutMs: modelConfig.modelTimeoutMs },
   tools: createToolRegistry([createDemoTool()]),
-  context: { totalTokens: budget, outputTokens: modelConfig.maxOutputTokens },
+  context: {
+    totalTokens: budget,
+    outputTokens: modelConfig.maxOutputTokens,
+    protocolTokens: modelConfig.protocolTokens ?? 1024,
+  },
   events(event) {
     if (event.type === 'context_built') {
       console.log(

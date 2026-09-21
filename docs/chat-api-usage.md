@@ -94,3 +94,14 @@ agent:learning、agent:persistent 和 chat:serve 都使用所选引擎。脚本�
 `langchain:compare` 在两套临时数据库比较开始、继续、追问、作答和完成后的业务事实；默认离线。`--real` 显式访问真实供应商并报告结果，不保证自由文本、工具调用次数或教学效果相同。锁定版本为 langchain 1.5.10、core 1.2.9、openai 集成 1.5.11、zod 4.5.4。
 
 学习路径见 [LangChain 跟读](learning/langchain-agent.md)，验证范围见 [验收记录](acceptance/langchain-agent-acceptance.md)。真实供应商调用与教学质量未在本轮验收。
+
+
+## 上下文预算与内部诊断（2026-09-21，M1）
+
+`config/agent-model.json` 可选 `protocolTokens`，默认 1024；可用输入预算为 `contextTokens - maxOutputTokens - protocolTokens`，没有余额则启动失败。默认仍为 16384 / 4096 / 1024。路由、追问、manual 与 langchain 学习共用预算，按模型可见消息及工具定义计量，消息固定开销统一计算；UTF-8 字节加开销是保守估算，并非真实 token 数。
+
+`chat:serve` 在 stderr 输出每次模型调用前的 `agent_context` JSON，包含 requestId、外部 taskId、可空 runtimeTaskId、stage、round、engine/model、裁剪前后估算及分项。`outcome=overflow` 且 `rejectionSource=local` 表示本地保护阻止调用；`built` 仅表示完成上下文构建，不代表模型或任务成功。分项 `componentsAreAdditive=false`，不可相加冒充总数。
+
+程序调用 `openChatApi()` 时可注入 `diagnostic(record)` 和 `modelName`；不注入则不输出内部日志。同步或异步日志失败不会改变任务状态。诊断不包含消息/答案/证据原文，也不加入公开 SSE；UI 继续根据任务状态和 canRetry 操作。
+
+M1 已贯通计量与诊断；精简回执、正文去重、追问证据选择及供应商最终检查仍属后续阶段，不能将 M1 当作全部超限问题已修复。

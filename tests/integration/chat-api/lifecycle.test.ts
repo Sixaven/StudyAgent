@@ -1,3 +1,4 @@
+import type { ContextDiagnostic } from '../../../src/agent/context/diagnostics.js';
 import { createScriptEngine } from '../../../fixtures/agent/langchain/script.js';
 import { ModelProtocolError, type Model } from '../../../src/agent/contracts.js';
 import assert from 'node:assert/strict';
@@ -71,7 +72,7 @@ for (const engineName of ['manual', 'langchain'] as const) {
           throw new Error('must not call model');
         },
         reason: 'context_overflow',
-        options: { context: { totalTokens: 1024, outputTokens: 512 } },
+        options: { context: { totalTokens: 1600, outputTokens: 512 } },
       },
       {
         model: () => new Promise(() => {}),
@@ -556,4 +557,88 @@ for (const engineName of ['manual', 'langchain'] as const) {
       }
     });
   }
+}
+
+for (const engineName of ['manual', 'langchain'] as const) {
+  for (const stage of ['route', 'learning', 'follow_up'] as const) {
+    test(`${engineName}: ${stage} diagnostic is correlated, private and independent of logger failure`, async () => {
+      const records: ContextDiagnostic[] = [];
+      const script = createChatScript();
+      let calls = 0;
+      const model: Model = async (context, signal, delta) => {
+        calls += 1;
+        if (context.system.startsWith('CHAT_ROUTER')) {
+          const action =
+            stage === 'follow_up'
+              ? { action: 'follow_up', followUpQuery: 'Agent tools' }
+              : { action: 'start', topic: 'Agent' };
+          return { kind: 'final', text: JSON.stringify(action) };
+        }
+        return script(context, signal, delta);
+      };
+      const fixture = await baseFixture(createScriptEngine(engineName, model), 5000, true, {
+        modelName: 'offline-fixture',
+        context: {
+          totalTokens: 20000,
+          outputTokens: 0,
+          protocolTokens: 123,
+          estimate: (value) => {
+            const text = JSON.stringify(value);
+            let isTarget = text.includes('"role":"system"') && !text.includes('CHAT_ROUTER');
+            if (stage === 'route') {
+              isTarget = text.includes('CHAT_ROUTER');
+            } else if (stage === 'follow_up') {
+              isTarget = text.includes('CHAT_FOLLOW_UP');
+            }
+            return isTarget ? 30000 : 100;
+          },
+        },
+        diagnostic: (record) => {
+          records.push(structuredClone(record));
+          return Promise.reject(new Error('logging unavailable'));
+        },
+      });
+      try {
+        const accepted = await fixture.post('start Agent private-marker');
+        const task = await fixture.finished(accepted.data.task.taskId);
+        assert.equal(task.status, 'failed');
+        const diagnostic = records.find(
+          (record) => record.stage === stage && record.outcome === 'overflow',
+        );
+        assert.ok(diagnostic);
+        assert.equal(diagnostic.requestId, accepted.requestId);
+        assert.equal(diagnostic.taskId, accepted.data.task.taskId);
+        assert.equal(diagnostic.engine, engineName);
+        assert.equal(diagnostic.model, 'offline-fixture');
+        assert.equal(diagnostic.rejectionSource, 'local');
+        assert.equal(diagnostic.budget.reservedProtocol, 123);
+        assert.equal(diagnostic.runtimeTaskId !== null, stage === 'learning');
+        assert.ok(diagnostic.round >= 1);
+        assert.equal(calls, stage === 'route' ? 0 : 1);
+        assert.doesNotMatch(JSON.stringify(records), /private-marker|CHAT_ROUTER|CHAT_FOLLOW_UP/);
+        assert.doesNotMatch(JSON.stringify(task), /estimatorKind|estimatedBeforeTrimming/);
+      } finally {
+        await fixture.close();
+      }
+    });
+  }
+  test(`${engineName}: throwing diagnostic sink does not prevent successful saved results`, async () => {
+    const fixture = await baseFixture(
+      createScriptEngine(engineName, createChatScript()),
+      5000,
+      true,
+      {
+        diagnostic: () => {
+          throw new Error('logger failed');
+        },
+      },
+    );
+    try {
+      const accepted = await fixture.post('学习 Agent');
+      const task = await fixture.finished(accepted.data.task.taskId);
+      assert.equal(task.status, 'completed');
+    } finally {
+      await fixture.close();
+    }
+  });
 }

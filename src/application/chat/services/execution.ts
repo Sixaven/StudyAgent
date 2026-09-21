@@ -1,4 +1,8 @@
 import {
+  emitContextDiagnostic,
+  type ContextDiagnosticSink,
+} from '../../../agent/context/diagnostics.js';
+import {
   ChatExecutionError,
   isActiveStatus,
   type ExternalTask,
@@ -17,6 +21,7 @@ export interface ChatTurnContext {
 }
 
 export interface ExecutionHooks {
+  diagnostic?: ContextDiagnosticSink;
   resolved(action: ResolvedChatAction): void;
   session(sessionId: string): void;
   runtime(taskId: string): void;
@@ -49,6 +54,7 @@ export class ChatExecution {
     private readonly observe: ChatObserver,
     private readonly timeoutMs = 180_000,
     private readonly recovery?: ChatRecovery,
+    private readonly diagnostic?: ContextDiagnosticSink,
   ) {}
 
   get writable(): boolean {
@@ -122,6 +128,12 @@ export class ChatExecution {
       }
     };
     const hooks: ExecutionHooks = {
+      diagnostic: (record) =>
+        emitContextDiagnostic(this.diagnostic, {
+          ...record,
+          requestId: initial.requestId,
+          taskId: initial.taskId,
+        }),
       resolved: (action) => {
         update({ action });
       },

@@ -16,16 +16,8 @@ export class ContextOverflow extends Error {
     super(message);
   }
 }
-export type TokenEstimator = (value: unknown) => number;
-export interface ContextOptions {
-  system?: string;
-  totalTokens?: number;
-  outputTokens?: number;
-  protocolTokens?: number;
-  estimate?: TokenEstimator;
-}
-export const estimateTokens: TokenEstimator = (value) =>
-  Buffer.byteLength(JSON.stringify(value), 'utf8');
+export { estimateTokens, type TokenEstimator, type ContextOptions } from '../context/budget.js';
+import { contextBudget, type ContextOptions } from '../context/budget.js';
 
 /** A model tool batch and all its observations are one indivisible protocol unit. */
 function messageGroups(messages: readonly TaskMessage[]): TaskMessage[][] {
@@ -51,19 +43,8 @@ function messageGroups(messages: readonly TaskMessage[]): TaskMessage[][] {
   return groups;
 }
 export function createContextBuilder(options: ContextOptions = {}): ContextBuilder {
-  const total = options.totalTokens ?? 16_384;
-  const output = options.outputTokens ?? 4096;
-  const protocol = options.protocolTokens ?? 1024;
-  for (const value of [total, output, protocol]) {
-    if (!Number.isSafeInteger(value) || value < 0) {
-      throw new Error('Invalid context budget');
-    }
-  }
-  const inputLimit = total - output - protocol;
-  if (inputLimit <= 0) {
-    throw new Error('No input budget remains');
-  }
-  const estimate = options.estimate ?? estimateTokens;
+  const accounting = contextBudget(options);
+  const { inputLimit } = accounting;
   return (state, tools) => {
     const groups = messageGroups(state.messages);
     const removed: string[] = [];
@@ -82,12 +63,9 @@ export function createContextBuilder(options: ContextOptions = {}): ContextBuild
       };
     }
     function cost(): number {
-      const count = estimate(snapshot()) + groups.flat().length * 64;
-      if (!Number.isFinite(count) || count < 0) {
-        throw new Error('Invalid token estimate');
-      }
-      return count;
+      return accounting.cost(snapshot());
     }
+    const estimatedBeforeTrimming = cost();
     // Drop stale supplementary facts only within the same business scope.
     for (let index = fragments.length - 1; index >= 0; index -= 1) {
       const fragment = fragments[index]!;
@@ -129,39 +107,12 @@ export function createContextBuilder(options: ContextOptions = {}): ContextBuild
     const evidenceSelection = selectEvidence(groups, cost, inputLimit);
     const estimatedInput = cost();
     const budget: ContextBudgetReport = {
-      estimatedInput,
-      inputLimit,
+      ...accounting.report(snapshot(), estimatedBeforeTrimming, removed, [
+        ...retained,
+        ...fragments.map((item) => item.id),
+      ]),
       estimatedBeforeEvidenceSelection,
-      reservedOutput: output,
-      reservedProtocol: protocol,
-      estimatorKind: options.estimate ? 'injected' : 'utf8_bytes_conservative',
-      componentsAreApproximate: true,
-      components: {
-        system: estimate(system),
-        tools: estimate(tools),
-        facts: estimate(state.facts ?? null),
-        fragments: estimate(fragments),
-        retrievalResults: estimate(
-          groups
-            .flat()
-            .filter(
-              (message) =>
-                message.role === 'tool' && message.observation.toolName === 'search_evidence',
-            ),
-        ),
-        otherMessages: estimate(
-          groups
-            .flat()
-            .filter(
-              (message) =>
-                message.role !== 'tool' || message.observation.toolName !== 'search_evidence',
-            ),
-        ),
-        messageOverhead: groups.flat().length * 64,
-      },
       evidenceSelection,
-      removed,
-      retained: [...retained, ...fragments.map((item) => item.id)],
     };
     if (estimatedInput > inputLimit) {
       throw new ContextOverflow('Required context exceeds input budget', budget);

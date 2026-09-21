@@ -17,7 +17,10 @@ export async function chatFixture(
   selected: Model | AgentEngine = createChatScript(),
   taskTimeoutMs = 5000,
   publish = true,
-  modelOptions: Pick<Parameters<typeof openChatApi>[0], 'context' | 'modelTimeoutMs'> = {},
+  modelOptions: Pick<
+    Parameters<typeof openChatApi>[0],
+    'context' | 'modelTimeoutMs' | 'diagnostic' | 'modelName'
+  > = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'study-chat-m6-'));
   const config = loadConfig({

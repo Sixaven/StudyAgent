@@ -1,3 +1,4 @@
+import { contextBudget } from '../../agent/context/budget.js';
 import { readFileSync } from 'node:fs';
 
 export interface ModelConfig {
@@ -8,6 +9,7 @@ export interface ModelConfig {
   temperature: number;
   maxOutputTokens: number;
   contextTokens: number;
+  protocolTokens?: number;
   modelTimeoutMs: number;
 }
 
@@ -25,6 +27,7 @@ export function loadModelConfig(path = 'config/agent-model.json'): ModelConfig {
     'temperature',
     'maxOutputTokens',
     'contextTokens',
+    'protocolTokens',
     'modelTimeoutMs',
   ];
   if (Object.keys(value).some((key) => !allowed.includes(key))) {
@@ -50,13 +53,19 @@ export function loadModelConfig(path = 'config/agent-model.json'): ModelConfig {
       throw new Error('Invalid model configuration: ' + key);
     }
   }
-  if (
-    !Number.isFinite(value.temperature) ||
-    value.temperature < 0 ||
-    value.temperature > 2 ||
-    value.contextTokens <= value.maxOutputTokens + 1024
-  ) {
+  if (!Number.isFinite(value.temperature) || value.temperature < 0 || value.temperature > 2) {
     throw new Error('Invalid temperature or context budget');
   }
+  if (
+    value.protocolTokens !== undefined &&
+    (!Number.isSafeInteger(value.protocolTokens) || value.protocolTokens < 0)
+  ) {
+    throw new Error('Invalid model configuration: protocolTokens');
+  }
+  contextBudget({
+    totalTokens: value.contextTokens,
+    outputTokens: value.maxOutputTokens,
+    ...(value.protocolTokens === undefined ? {} : { protocolTokens: value.protocolTokens }),
+  });
   return Object.freeze(value);
 }

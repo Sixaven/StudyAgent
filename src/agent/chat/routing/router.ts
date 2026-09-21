@@ -4,20 +4,22 @@ import type { LearningSnapshot } from '../../learning/business-port.js';
 import type { ResolvedChatAction } from '../../../application/chat/contracts.js';
 import { ChatExecutionError } from '../../../application/chat/contracts.js';
 import { waitForModel } from '../../runtime/limits.js';
-import { estimateTokens } from '../../runtime/context.js';
+import { contextBudget, type BudgetInput } from '../../context/budget.js';
+import type { ContextBudgetReport } from '../../contracts.js';
 import type { TopicPage } from '../../../business/learning/ports/topic-store.js';
 import type { RoutingContext } from '../contracts.js';
 import { buildRoutingContext, chatModelContext } from './context.js';
 
 /** Reserve a small bounded portion of routing input for catalog data, not instructions. */
-export function routingTopics(page: TopicPage, inputBudget: number) {
+export function routingTopics(page: TopicPage, inputBudget: BudgetInput) {
+  const accounting = contextBudget(inputBudget);
   const topics: TopicPage['topics'][number][] = [];
-  const candidateBudget = Math.max(0, Math.min(2048, Math.floor(inputBudget / 4)));
+  const candidateBudget = Math.max(0, Math.min(2048, Math.floor(accounting.inputLimit / 4)));
   let used = 0;
   let truncated = page.nextAfterId !== null;
 
   for (const topic of page.topics) {
-    const size = estimateTokens({ name: topic.name, aliases: topic.aliases });
+    const size = accounting.estimate({ name: topic.name, aliases: topic.aliases });
     if (topics.length >= 20 || used + size > candidateBudget) {
       truncated = true;
       continue;
@@ -34,9 +36,23 @@ export async function callChatModel(
   context: ContextSnapshot,
   signal: AbortSignal,
   timeoutMs = 60_000,
-  inputBudget = 11_264,
+  inputBudget: BudgetInput = {},
+  diagnostic?: (budget: ContextBudgetReport, overflow: boolean) => void,
 ) {
-  if (estimateTokens(context) > inputBudget) {
+  const accounting = contextBudget(inputBudget);
+  const estimatedInput = accounting.cost(context);
+  const budget = {
+    ...(context.budget ?? accounting.report(context, estimatedInput)),
+    estimatedInput,
+    inputLimit: accounting.inputLimit,
+  };
+  const overflow = estimatedInput > accounting.inputLimit;
+  try {
+    diagnostic?.(budget, overflow);
+  } catch {
+    // Diagnostic callbacks cannot change a model decision.
+  }
+  if (overflow) {
     throw new ChatExecutionError('context_overflow');
   }
   const controller = new AbortController();
@@ -67,9 +83,10 @@ export async function routeChat(
   snapshot: LearningSnapshot | null,
   signal: AbortSignal,
   modelTimeoutMs?: number,
-  inputBudget?: number,
+  inputBudget?: BudgetInput,
   candidates?: ReturnType<typeof routingTopics>,
   conversation?: RoutingContext,
+  diagnostic?: (budget: ContextBudgetReport, overflow: boolean) => void,
 ): Promise<ResolvedChatAction> {
   const clarify: ResolvedChatAction = {
     action: 'clarify',
@@ -88,13 +105,14 @@ export async function routeChat(
         text,
         topics: candidates?.topics.map(({ name, aliases }) => ({ name, aliases })) ?? [],
         topicsTruncated: candidates?.truncated ?? false,
-        ...(conversation ?? buildRoutingContext(snapshot, null, undefined, inputBudget ?? 11264)),
+        ...(conversation ?? buildRoutingContext(snapshot, null, undefined, inputBudget ?? {})),
       },
-      inputBudget ?? 11264,
+      inputBudget ?? {},
     ),
     signal,
     modelTimeoutMs,
     inputBudget,
+    diagnostic,
   );
   if (result.kind !== 'final') {
     throw new ChatExecutionError('route_protocol_error');

@@ -124,11 +124,11 @@ test('exact input boundary and injected estimator use the same complete-input co
   })(raw, []);
   assert.deepEqual(evidenceItems(exact.messages[2]!), [small]);
   const injected = createContextBuilder({
-    totalTokens: 300,
+    totalTokens: 356,
     outputTokens: 0,
     protocolTokens: 0,
     estimate: () => 100,
   })(raw, []);
-  assert.equal(injected.budget!.estimatedInput, 292);
+  assert.equal(injected.budget!.estimatedInput, 356);
   assert.equal(injected.budget!.estimatorKind, 'injected');
 });

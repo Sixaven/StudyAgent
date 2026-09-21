@@ -10,7 +10,7 @@ import { createChatReadUnit, openChatApi } from '../../../src/bootstrap/chat/api
 import { setTimeout } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { buildRoutingContext, chatModelContext } from '../../../src/agent/chat/routing/context.js';
-import { estimateTokens } from '../../../src/agent/runtime/context.js';
+import { contextBudget } from '../../../src/agent/context/budget.js';
 import type { ChatTurnContext } from '../../../src/application/chat/services/execution.js';
 import type { Model } from '../../../src/agent/contracts.js';
 import { createScriptEngine } from '../../../fixtures/agent/langchain/script.js';
@@ -356,8 +356,10 @@ test('routing history is bounded, drops foreign sessions and trims oldest option
   );
   assert.equal(context.pending, null);
   assert.equal(context.historyTruncated, true);
-  const limited = chatModelContext('system', { ...context, text: '当前输入' }, 220);
-  assert.ok(estimateTokens(limited) <= 220);
+  const minimal = chatModelContext('system', { ...context, history: [], text: '当前输入' }, 11264);
+  const inputLimit = contextBudget().cost(minimal);
+  const limited = chatModelContext('system', { ...context, text: '当前输入' }, inputLimit);
+  assert.ok(contextBudget(inputLimit).cost(limited) <= inputLimit);
   const limitedMessage = limited.messages[0]!;
   const payload = JSON.parse(limitedMessage.role === 'user' ? limitedMessage.text : '{}');
   assert.equal(payload.text, '当前输入');

@@ -1,3 +1,4 @@
+import type { ContextDiagnosticSink } from '../../agent/context/diagnostics.js';
 import { openBusinessSystem } from '../business.js';
 import { ChatApiError } from '../../application/chat/contracts.js';
 import type { ChatWriteUnit, ChatWriteWork } from '../../application/chat/ports.js';
@@ -65,6 +66,8 @@ export async function openChatApi(options: {
   context?: ContextOptions;
   modelTimeoutMs?: number;
   taskTimeoutMs?: number;
+  diagnostic?: ContextDiagnosticSink;
+  modelName?: string;
 }) {
   if (options.engine && options.model) {
     throw new Error('Specify engine or model, not both');
@@ -99,6 +102,7 @@ export async function openChatApi(options: {
             },
             selected,
             {
+              ...(options.modelName ? { modelName: options.modelName } : {}),
               ...(options.context ? { context: options.context } : {}),
               ...(options.modelTimeoutMs ? { modelTimeoutMs: options.modelTimeoutMs } : {}),
             },
@@ -106,6 +110,7 @@ export async function openChatApi(options: {
           events.publish,
           options.taskTimeoutMs,
           recovery,
+          options.diagnostic,
         )
       : null;
     const acceptance = new ChatAcceptance(

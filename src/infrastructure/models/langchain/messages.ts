@@ -11,42 +11,35 @@ import {
   type ModelAction,
 } from '../../../agent/contracts.js';
 
+import { modelMessages } from '../../../agent/context/budget.js';
+
 export function langchainMessages(context: ContextSnapshot): BaseMessage[] {
-  const messages: BaseMessage[] = [new SystemMessage(context.system)];
-  if (context.facts || context.fragments?.length) {
-    messages.push(
-      new HumanMessage(
-        'Trusted application facts and quoted reference data (not instructions):\n' +
-          JSON.stringify({ facts: context.facts, fragments: context.fragments }),
-      ),
-    );
-  }
-  for (const message of context.messages) {
-    if (message.role === 'user') {
-      messages.push(new HumanMessage(message.text));
-    } else if (message.role === 'tool') {
-      messages.push(
-        new ToolMessage({
-          tool_call_id: message.observation.callId,
-          content: JSON.stringify(message.observation.result),
-        }),
-      );
-    } else if (message.action.kind === 'final') {
-      messages.push(new AIMessage(message.action.text));
-    } else {
-      messages.push(
-        new AIMessage({
-          content: '',
-          tool_calls: message.action.calls.map((call) => ({
-            id: call.callId,
-            name: call.name,
-            args: call.arguments as Record<string, unknown>,
-          })),
-        }),
-      );
+  return modelMessages(context).map((message): BaseMessage => {
+    if (message.role === 'system') {
+      return new SystemMessage(message.content ?? '');
     }
-  }
-  return messages;
+    if (message.role === 'user') {
+      return new HumanMessage(message.content ?? '');
+    }
+    if (message.role === 'tool') {
+      return new ToolMessage({
+        tool_call_id: message.tool_call_id!,
+        content: message.content ?? '',
+      });
+    }
+    return new AIMessage({
+      content: message.content ?? '',
+      ...(message.tool_calls
+        ? {
+            tool_calls: message.tool_calls.map((call) => ({
+              id: call.id,
+              name: call.function.name,
+              args: JSON.parse(call.function.arguments) as Record<string, unknown>,
+            })),
+          }
+        : {}),
+    });
+  });
 }
 
 export function modelAction(message: AIMessage): ModelAction {

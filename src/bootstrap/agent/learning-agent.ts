@@ -28,7 +28,11 @@ export function createLearningAgent(
     business,
     ...(options.onSnapshot ? { onSnapshot: options.onSnapshot } : {}),
     engine,
-    context: { totalTokens: config.contextTokens, outputTokens: config.maxOutputTokens },
+    context: {
+      totalTokens: config.contextTokens,
+      outputTokens: config.maxOutputTokens,
+      protocolTokens: config.protocolTokens ?? 1024,
+    },
     limits: { modelTimeoutMs: config.modelTimeoutMs },
     ...(options.events ? { events: options.events } : {}),
   });
