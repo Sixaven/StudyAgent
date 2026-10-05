@@ -1,3 +1,4 @@
+import type { ChatWriteGate } from './write-gate.js';
 import { randomUUID } from 'node:crypto';
 import { ChatApiError, type ExternalTask } from '../contracts.js';
 import type { ChatWriteUnit } from '../ports.js';
@@ -44,6 +45,7 @@ export class ChatAcceptance {
     private readonly userId: string,
     private readonly dispatch: (task: ExternalTask, text: string, sessionId: string | null) => void,
     private readonly writable: () => boolean,
+    private readonly gate?: ChatWriteGate,
   ) {}
 
   accept(value: unknown) {
@@ -53,6 +55,7 @@ export class ChatAcceptance {
       if (scope.chatId !== input.expectedChatId) {
         throw new ChatApiError(409, 'stale_chat', '聊天身份已过期，请刷新当前聊天。');
       }
+      this.gate?.assertWritable();
       const previous = work.tasks.getRequest(scope, input.requestId);
       const request = {
         ...scope,

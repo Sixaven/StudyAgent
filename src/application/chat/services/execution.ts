@@ -314,6 +314,15 @@ export class ChatExecution {
     }
   }
 
+  async drain(): Promise<void> {
+    const active = this.active;
+    if (active) {
+      this.replies?.freeze(active.taskId);
+      active.controller.abort('user_stop');
+      await active.done;
+    }
+  }
+
   async close(): Promise<void> {
     this.closing = true;
     const active = this.active;

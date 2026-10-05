@@ -1,3 +1,5 @@
+import { DebugResetService } from '../../application/debug/services/reset.js';
+import type { DebugResetUnit, DebugExecutionBarrier } from '../../application/debug/ports/reset.js';
 import { DebugLearningContextService } from '../../application/debug/services/learning-context.js';
 import type { CurrentLearningReadPort } from '../../application/debug/ports/queries.js';
 import { MemoryTraceStore } from '../../infrastructure/debug/memory-trace-store.js';
@@ -39,7 +41,19 @@ export function createDebug(
     environment,
     store,
     observer,
-    handler(queries: ChatQueries, userId: string, currentLearning: CurrentLearningReadPort) {
+    reset(
+      unit: DebugResetUnit,
+      barrier: DebugExecutionBarrier,
+      clearCache: (oldChatId: string) => void,
+    ) {
+      return new DebugResetService(unit, barrier, clearCache);
+    },
+    handler(
+      queries: ChatQueries,
+      userId: string,
+      currentLearning: CurrentLearningReadPort,
+      reset: DebugResetService,
+    ) {
       return createDebugRoutes(
         config.enabled,
         environment,
@@ -52,6 +66,7 @@ export function createDebug(
           startup.serviceMode !== 'read',
         ),
         new DebugLearningContextService(currentLearning),
+        reset,
       );
     },
   };

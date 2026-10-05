@@ -41,6 +41,12 @@ function parse<T>(row: Record<string, unknown> | undefined): T | null {
 export class SqliteTaskStore implements TaskStore {
   constructor(private readonly database: SqliteDatabase) {}
 
+  clearUser(userId: string): void {
+    for (const table of ['chat_api_requests', 'chat_api_pointers', 'chat_api_tasks']) {
+      this.database.connection.prepare('DELETE FROM ' + table + ' WHERE user_id=?').run(userId);
+    }
+  }
+
   getTask(scope: ChatScope, taskId: string): ExternalTask | null {
     const row = this.database.connection
       .prepare('SELECT data FROM chat_api_tasks WHERE user_id=? AND chat_id=? AND task_id=?')

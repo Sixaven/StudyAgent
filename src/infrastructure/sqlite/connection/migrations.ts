@@ -1,3 +1,4 @@
+import { debugResetMigration } from '../schema/006-debug-reset.js';
 import { createHash } from 'node:crypto';
 import type { SqliteDatabase } from './database.js';
 import { learningMigration } from '../schema/001-learning.js';
@@ -19,6 +20,7 @@ export const migrations: readonly Migration[] = [
   ingestionMigration,
   chatMigration,
   chatApiMigration,
+  debugResetMigration,
 ];
 
 export function migrate(

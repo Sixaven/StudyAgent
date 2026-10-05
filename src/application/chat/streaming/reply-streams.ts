@@ -215,6 +215,13 @@ export class ReplyStreams {
     this.tasks.delete(taskId);
   }
 
+  clearFinished(): void {
+    // Reset calls this only after execution has drained. A finished task cannot accept late updates.
+    for (const taskId of this.tasks.keys()) {
+      this.finish(taskId);
+    }
+  }
+
   close(): void {
     this.closed = true;
     for (const taskId of this.tasks.keys()) {

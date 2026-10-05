@@ -340,21 +340,21 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
 
 文件与工作清单：
 
-- [ ] 修改 `src/business/learning/ports/learning-unit-of-work.ts`
+- [x] 修改 `src/business/learning/ports/learning-unit-of-work.ts`
       在现有受控事务边界声明用户学习/聊天清理能力，不增加零散数据库端口，不允许参与者逃逸事务后写入。
-- [ ] 新建 `src/business/learning/services/reset-service.ts`
+- [x] 新建 `src/business/learning/services/reset-service.ts`
       编排本用户学习事实和聊天事实清理，保留首次使用语义；通过受控事务能力操作，不列 SQL 或数据库表名。
-- [ ] 新建 `src/infrastructure/sqlite/learning/maintenance/learning-reset.ts`
+- [x] 新建 `src/infrastructure/sqlite/learning/maintenance/learning-reset.ts`
       清理学习记录、操作幂等、版本、完成、掌握度和复习数据，所有删除限定 user_id。
-- [ ] 新建 `src/infrastructure/sqlite/learning/maintenance/chat-reset.ts`
+- [x] 新建 `src/infrastructure/sqlite/learning/maintenance/chat-reset.ts`
       清理聊天事实和消息/成果关联，保留全局 chat_backfills，防止旧投影重建旧消息。
-- [ ] 修改 `src/infrastructure/sqlite/connection/unit-of-work.ts`
+- [x] 修改 `src/infrastructure/sqlite/connection/unit-of-work.ts`
       注入事务受控维护参与者，保留原事务回调和 guard 语义；重置事务延迟外键检查，提交前校验，不关闭 foreign_keys。
-- [ ] 修改 `src/bootstrap/chat/index.ts`
+- [x] 修改 `src/bootstrap/chat/index.ts`
       组装业务清理服务及新聊天建立的事务能力，仍由外层拥有连接，模型只获得原有受控学习工具。
-- [ ] 修改 `src/business/learning/index.ts`
+- [x] 修改 `src/business/learning/index.ts`
       导出必要维护类型/业务服务，不把 SQLite 或调试应用 DTO 纳入业务公开出口。
-- [ ] 新建 `tests/integration/debug/reset/storage.test.ts`
+- [x] 新建 `tests/integration/debug/reset/storage.test.ts`
       用隔离真实 SQLite 覆盖学习/聊天清理、循环外键、其他用户和保留范围，不以空库删除替代已有事实检查。
 
 ### AG-DBG-04-02：建立回执存储和同事务重置提交
@@ -372,23 +372,23 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
 
 文件与工作清单：
 
-- [ ] 新建 `src/infrastructure/sqlite/schema/006-debug-reset.ts`
+- [x] 新建 `src/infrastructure/sqlite/schema/006-debug-reset.ts`
       创建独立 debug_reset_receipts，以 user_id+request_id 为键，无 chats/tasks 外键，不保存学习正文，不自动过期。
-- [ ] 修改 `src/infrastructure/sqlite/connection/migrations.ts`
+- [x] 修改 `src/infrastructure/sqlite/connection/migrations.ts`
       追加有序迁移，不改已应用迁移正文和 checksum；实施时若 006 已被其他功能使用，先明确改名及登记一致性。
-- [ ] 新建 `src/infrastructure/sqlite/debug/reset-receipt-store.ts`
+- [x] 新建 `src/infrastructure/sqlite/debug/reset-receipt-store.ts`
       实现用户级回执读取、指纹冲突及稳定结果保存，可在旧 chat 删除后读取，也参与外层同事务提交。
-- [ ] 修改 `src/application/chat/ports.ts`
+- [x] 修改 `src/application/chat/ports.ts`
       在外部任务存储契约增加受控用户清理能力，保持该数据归属应用模块。
-- [ ] 修改 `src/infrastructure/sqlite/chat-api/task-store.ts`
+- [x] 修改 `src/infrastructure/sqlite/chat-api/task-store.ts`
       清理本用户 requests、pointers、tasks，处理 parent 自引用，不删除重置回执。
-- [ ] 新建 `src/bootstrap/debug/reset-unit.ts`
+- [x] 新建 `src/bootstrap/debug/reset-unit.ts`
       通过已有共享连接事务组合业务维护、应用记录清理、旧 chat 再校验、新 chat 和回执，保持同步回调与错误回滚。
-- [ ] 修改 `src/bootstrap/chat/index.ts`
+- [x] 修改 `src/bootstrap/chat/index.ts`
       暴露必要的受控事务组合点，复用原新聊天初始化规则，不把连接或任意 SQL 能力交给调试服务。
-- [ ] 修改 `tests/integration/debug/reset/storage.test.ts`
+- [x] 修改 `tests/integration/debug/reset/storage.test.ts`
       覆盖全部 17 表、空新 chat、回执跨下一次重置保留、重复请求，以及中途异常时事实和回执一起回滚。
-- [ ] 修改 `package.json`
+- [x] 修改 `package.json`
       将 `tests/integration/debug/reset/` 的直接测试文件纳入 npm test。
 
 ### AG-DBG-04-03：建立可恢复的写屏障和执行收尾能力
@@ -406,17 +406,17 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
 
 文件与工作清单：
 
-- [ ] 新建 `src/application/chat/services/write-gate.ts`
+- [x] 新建 `src/application/chat/services/write-gate.ts`
       定义正常、重置和关闭的受控门禁，重置返回 reset_in_progress，不能用一个 closing 标志混淆临时屏障与永久关闭。
-- [ ] 修改 `src/application/chat/services/execution.ts`
+- [x] 修改 `src/application/chat/services/execution.ts`
       提供暂停接受、取消并等待 active.done 的能力，覆盖 saved、业务中断、终态与 finally；未确定空闲时不提前解除屏障。
-- [ ] 修改 `src/application/chat/services/acceptance.ts`
+- [x] 修改 `src/application/chat/services/acceptance.ts`
       将门禁接入接受路径，遵守当前身份、幂等、屏障和 busy 的已确定顺序，屏障期间不创建新消息或任务。
-- [ ] 修改 `src/application/chat/services/lifecycle.ts`
+- [x] 修改 `src/application/chat/services/lifecycle.ts`
       stop/retry 接入同一门禁；正常重启核对不自动重放模型，read 无执行器也能参与重置屏障。
-- [ ] 修改 `src/bootstrap/chat/api.ts`
+- [x] 修改 `src/bootstrap/chat/api.ts`
       统一组装门禁，提供给调试协调能力和原聊天服务，不建立第二套互不知情的状态。
-- [ ] 新建 `tests/integration/debug/reset/coordinator.test.ts`
+- [x] 新建 `tests/integration/debug/reset/coordinator.test.ts`
       覆盖路由、模型、工具保存和 finally 等待中的取消，证明旧执行未结束不能清理且后续新 chat 可写。
 
 ### AG-DBG-04-04：完成幂等重置服务及 POST/GET 核对接口
@@ -436,21 +436,21 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
 
 文件与工作清单：
 
-- [ ] 新建 `src/application/debug/services/reset.ts`
+- [x] 新建 `src/application/debug/services/reset.ts`
       先查原完成回执，再校验身份与建立用户屏障；同 ID 同体共享 Promise，不同体/不同请求冲突分开处理；协调失败清理登记但空闲前保留屏障。
-- [ ] 修改 `src/infrastructure/http/debug/routes.ts`
+- [x] 修改 `src/infrastructure/http/debug/routes.ts`
       实现 reset-learning POST 与 request GET；POST 提交后 200，GET 200/202/明确 404；15 秒只结束 HTTP 等待，断线不取消后台操作。
-- [ ] 修改 `src/infrastructure/http/debug/validation.ts`
+- [x] 修改 `src/infrastructure/http/debug/validation.ts`
       重置严格校验 UUID、expectedChatId 和额外字段，区分 debug_disabled 与 reset_receipt_not_found。
-- [ ] 修改 `src/bootstrap/debug/create-debug.ts`
+- [x] 修改 `src/bootstrap/debug/create-debug.ts`
       注入门禁、收尾、重置事务和回执读取，read 模式跳过执行取消但仍执行同步清理。
-- [ ] 修改 `src/bootstrap/chat/api.ts`
+- [x] 修改 `src/bootstrap/chat/api.ts`
       接入重置协调器，提交后清旧 chat 缓存及任务流；清理观测缓存失败不能否定已提交回执。
-- [ ] 修改 `src/infrastructure/http/chat/events.ts`
+- [x] 修改 `src/infrastructure/http/chat/events.ts`
       提供按旧 chat/task 释放订阅能力，不把重置伪造为普通 task_finished。
-- [ ] 修改 `src/application/chat/streaming/reply-streams.ts`
+- [x] 修改 `src/application/chat/streaming/reply-streams.ts`
       清理旧任务累计预览，迟到流片段不得为已删除任务重新建立状态。
-- [ ] 修改 `tests/integration/debug/reset/coordinator.test.ts`
+- [x] 修改 `tests/integration/debug/reset/coordinator.test.ts`
       覆盖同 ID 重放、改体、并发、stale_chat、禁用查询、HTTP 超时仍执行、实际失败后可继续核对，以及完成后无旧回写。
 
 ## Milestone 5：关闭、重启与后端集成闭环

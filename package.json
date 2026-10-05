@@ -11,7 +11,7 @@
     "learning:materials": "npm run build && node dist/scripts/acceptance/learning/materials.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test dist/tests/foundation/*.test.js dist/tests/business/*.test.js dist/tests/integration/*.test.js dist/tests/agent/*.test.js dist/tests/agent/m3/*.test.js dist/tests/agent/chat/*.test.js dist/tests/integration/chat-api/*.test.js dist/tests/agent/langchain/*.test.js dist/tests/agent/context-budget/*.test.js dist/tests/streaming/*.test.js dist/tests/agent/streaming/*.test.js dist/tests/integration/debug/*.test.js",
+    "test": "npm run build && node --test dist/tests/foundation/*.test.js dist/tests/business/*.test.js dist/tests/integration/*.test.js dist/tests/agent/*.test.js dist/tests/agent/m3/*.test.js dist/tests/agent/chat/*.test.js dist/tests/integration/chat-api/*.test.js dist/tests/agent/langchain/*.test.js dist/tests/agent/context-budget/*.test.js dist/tests/streaming/*.test.js dist/tests/agent/streaming/*.test.js dist/tests/integration/debug/*.test.js dist/tests/integration/debug/reset/*.test.js",
     "db:init": "npm run build && node dist/scripts/operations/db-init.js",
     "topics": "npm run build && node dist/scripts/operations/learning/topics.js",
     "knowledge:demo": "npm run build && node dist/scripts/demo/knowledge-demo.js",

@@ -1,3 +1,4 @@
+import { LearningResetService } from '../../business/learning/services/reset-service.js';
 import { randomUUID } from 'node:crypto';
 import { utcTimestamp, type Clock, type IdGenerator } from '../../business/shared/contracts.js';
 import type { ReferenceValidator } from '../../business/knowledge/services/reference-service.js';
@@ -36,6 +37,7 @@ export function createChat(
       getMessages: history.getMessages.bind(history),
       getArtifacts: history.getArtifacts.bind(history),
     },
+    reset: new LearningResetService(),
     chatLearning: {
       appendStep: chatLearning.appendStep.bind(chatLearning),
       submitEvaluation: chatLearning.submitEvaluation.bind(chatLearning),

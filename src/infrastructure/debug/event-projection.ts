@@ -131,15 +131,16 @@ export function createEventProjection(
         callId = o.callId;
         summary = o.toolName;
         elapsedMs = o.elapsedMs;
+        let validation: NonNullable<DebugEventRecord['tool']>['validation'] = 'not_checked';
+        if (o.validation === 'passed') {
+          validation = 'valid';
+        } else if (o.validation === 'rejected') {
+          validation = 'invalid';
+        }
         tool = {
           name: o.toolName,
           inputSummary: o.inputSummary.slice(0, 2048),
-          validation:
-            o.validation === 'passed'
-              ? 'valid'
-              : o.validation === 'rejected'
-                ? 'invalid'
-                : 'not_checked',
+          validation,
           resultStatus: o.result.status === 'success' ? 'succeeded' : 'failed',
           outputSummary: o.outputSummary.slice(0, 2048),
           evidence: evidenceMetadata(o.result),

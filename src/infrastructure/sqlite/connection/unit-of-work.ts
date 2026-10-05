@@ -1,3 +1,5 @@
+import { SqliteLearningReset } from '../learning/maintenance/learning-reset.js';
+import { SqliteChatReset } from '../learning/maintenance/chat-reset.js';
 import type {
   LearningUnitOfWork,
   LearningWork,
@@ -40,11 +42,19 @@ export class SqliteLearningUnitOfWork implements LearningUnitOfWork {
               };
             },
           });
+        const learningReset = new SqliteLearningReset(this.database);
+        const chatReset = new SqliteChatReset(this.database);
         try {
           return work(
             {
               learning: guard(new SqliteLearningAccess(this.database)),
               chat: guard(new SqliteChatAccess(this.database)),
+              maintenance: guard({
+                prepareReset: () => learningReset.prepareReset(),
+                clearLearningUser: (userId: string) => learningReset.clearUser(userId),
+                clearChatUser: (userId: string) => chatReset.clearUser(userId),
+                verifyReset: () => learningReset.verifyReset(),
+              }),
             },
             guard(createParticipant(this.database)),
           );

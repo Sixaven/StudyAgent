@@ -11,6 +11,7 @@ export const SSE_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 export class ChatEvents {
   private readonly listeners = new Map<string, Set<(event: ChatObservation) => void>>();
   private readonly connections = new Set<ServerResponse>();
+  private readonly connectionChats = new Map<ServerResponse, string>();
 
   constructor(
     private readonly heartbeatMs = 15_000,
@@ -48,6 +49,7 @@ export class ChatEvents {
         this.listeners.delete(taskId);
       }
       this.connections.delete(response);
+      this.connectionChats.delete(response);
     };
     const disconnect = () => {
       cleanup();
@@ -194,6 +196,7 @@ export class ChatEvents {
     response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     response.setHeader('Cache-Control', 'no-cache');
     response.setHeader('X-Accel-Buffering', 'no');
+    this.connectionChats.set(response, initial.task.chatId);
     send('task_snapshot', { task: taskDto(initial) });
     if (closed) {
       return;
@@ -214,6 +217,16 @@ export class ChatEvents {
     }
   }
 
+  clearChat(chatId: string): void {
+    for (const [response, current] of this.connectionChats) {
+      if (current === chatId) {
+        response.destroy();
+        this.connections.delete(response);
+        this.connectionChats.delete(response);
+      }
+    }
+  }
+
   close(): void {
     for (const response of this.connections) {
       try {
@@ -223,6 +236,7 @@ export class ChatEvents {
       }
     }
     this.connections.clear();
+    this.connectionChats.clear();
     this.listeners.clear();
   }
 }

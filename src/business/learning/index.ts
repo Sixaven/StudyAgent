@@ -25,3 +25,5 @@ export { ContextService } from './services/context-service.js';
 export { CompletionService } from './services/settlement/completion-service.js';
 
 export { ReviewService } from './services/settlement/review-service.js';
+
+export { LearningResetService } from './services/reset-service.js';

@@ -1,3 +1,4 @@
+import type { ChatWriteGate } from './write-gate.js';
 import { randomUUID } from 'node:crypto';
 import { ChatApiError, isActiveStatus, type ExternalTask } from '../contracts.js';
 import type { ChatWriteUnit } from '../ports.js';
@@ -37,6 +38,7 @@ export class ChatLifecycle {
     private readonly userId: string,
     private readonly recovery: ChatRecovery,
     private readonly execution: ChatExecution | null,
+    private readonly gate?: ChatWriteGate,
   ) {}
 
   reconcile(): string | null {
@@ -76,6 +78,7 @@ export class ChatLifecycle {
       if (scope.chatId !== input.expectedChatId) {
         throw new ChatApiError(409, 'stale_chat', '聊天身份已过期，请刷新当前聊天。');
       }
+      this.gate?.assertWritable();
       const previous = work.tasks.getRequest(scope, id);
       const request = {
         ...scope,
@@ -122,6 +125,7 @@ export class ChatLifecycle {
       if (scope.chatId !== input.expectedChatId) {
         throw new ChatApiError(409, 'stale_chat', '聊天身份已过期，请刷新当前聊天。');
       }
+      this.gate?.assertWritable();
       if (work.tasks.getRequest(scope, id)) {
         return null;
       }
@@ -142,6 +146,7 @@ export class ChatLifecycle {
       if (scope.chatId !== input.expectedChatId) {
         throw new ChatApiError(409, 'stale_chat', '聊天身份已过期，请刷新当前聊天。');
       }
+      this.gate?.assertWritable();
       const previous = work.tasks.getRequest(scope, id);
       const request = {
         ...scope,

@@ -1,3 +1,5 @@
+import { ChatWriteGate } from '../../application/chat/services/write-gate.js';
+import { createResetUnit } from '../debug/reset-unit.js';
 import { loadDebugConfig, validateDebugConfig, type DebugConfig } from '../debug/config.js';
 import { createDebug } from '../debug/create-debug.js';
 import type { ContextDiagnosticSink } from '../../agent/context/diagnostics.js';
@@ -146,48 +148,67 @@ export async function openChatApi(options: {
         serviceMode === 'real' ? 'real' : 'script',
       );
     }
+    const gate = new ChatWriteGate();
+    const reset = debug.reset(
+      createResetUnit(system, options.userId),
+      {
+        block: () => gate.block(),
+        drain: async () => {
+          await execution?.drain();
+        },
+        release: () => gate.release(),
+      },
+      (oldChatId) => {
+        debug.store.clearChat(options.userId, oldChatId);
+        events.clearChat(oldChatId);
+        replies.clearFinished();
+      },
+    );
     const acceptance = new ChatAcceptance(
       unit,
       queries,
       options.userId,
       (task, text, sessionId) => {
-        if (debugConfig.enabled) {
-          debug.store.begin(task);
-        }
         execution!.dispatch(task, text, sessionId);
       },
       () => !!execution?.writable,
+      gate,
     );
-    const lifecycle = new ChatLifecycle(unit, queries, options.userId, recovery, execution);
+    const lifecycle = new ChatLifecycle(unit, queries, options.userId, recovery, execution, gate);
     const pendingTaskId = lifecycle.reconcile();
     const server = createChatServer(
       queries,
       execution ? { acceptance, events, lifecycle } : undefined,
-      debug.handler(queries, options.userId, {
-        read() {
-          return system.learning.chatTransactions.run(
-            (database) => new SqliteTaskStore(database),
-            (work, tasks) => {
-              const chat = system.learning.chatTransactions.getOrCreate(work, options.userId);
-              const pointer = tasks.getPointer({ userId: options.userId, chatId: chat.id });
-              const snapshot = pointer.currentSessionId
-                ? system.learning.context.getSessionInTransaction(
-                    work.learning,
-                    options.userId,
-                    pointer.currentSessionId,
-                  )
-                : null;
-              return {
-                chatId: chat.id,
-                snapshot,
-                topicName: snapshot
-                  ? system.learning.topics.get(snapshot.session.topicId).name
-                  : null,
-              };
-            },
-          );
+      debug.handler(
+        queries,
+        options.userId,
+        {
+          read() {
+            return system.learning.chatTransactions.run(
+              (database) => new SqliteTaskStore(database),
+              (work, tasks) => {
+                const chat = system.learning.chatTransactions.getOrCreate(work, options.userId);
+                const pointer = tasks.getPointer({ userId: options.userId, chatId: chat.id });
+                const snapshot = pointer.currentSessionId
+                  ? system.learning.context.getSessionInTransaction(
+                      work.learning,
+                      options.userId,
+                      pointer.currentSessionId,
+                    )
+                  : null;
+                return {
+                  chatId: chat.id,
+                  snapshot,
+                  topicName: snapshot
+                    ? system.learning.topics.get(snapshot.session.topicId).name
+                    : null,
+                };
+              },
+            );
+          },
         },
-      }),
+        reset,
+      ),
     );
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);

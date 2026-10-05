@@ -35,3 +35,7 @@ export function observeExecution(record: ExecutionObservation): void {
 export function isRealModelObservation(): boolean {
   return executionScope.getStore()?.modelMode === 'real';
 }
+
+export function hasExecutionObserver(): boolean {
+  return executionScope.getStore() !== undefined;
+}

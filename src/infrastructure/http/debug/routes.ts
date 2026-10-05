@@ -1,3 +1,6 @@
+import type { DebugResetService } from '../../../application/debug/services/reset.js';
+import { readBody } from '../chat/server.js';
+import { resetInput, receiptId } from './validation.js';
 import type { DebugLearningContextService } from '../../../application/debug/services/learning-context.js';
 import type { DebugTraceService } from '../../../application/debug/services/trace.js';
 import { pageInteger } from './validation.js';
@@ -15,6 +18,7 @@ export function createDebugRoutes(
   environment: DebugEnvironmentService,
   trace?: DebugTraceService,
   learning?: DebugLearningContextService,
+  reset?: DebugResetService,
 ): DebugHandler {
   return async (request, response, url) => {
     if (!url.pathname.startsWith('/api/v1/debug/')) {
@@ -22,6 +26,22 @@ export function createDebugRoutes(
     }
     if (!enabled) {
       throw new DebugError(404, 'debug_disabled', '调试功能已关闭。');
+    }
+    const resetPath = url.pathname === '/api/v1/debug/reset-learning';
+    const receiptMatch = /^\/api\/v1\/debug\/reset-learning\/requests\/([^/]+)$/.exec(url.pathname);
+    if (resetPath || receiptMatch) {
+      rejectQuery(url);
+      const method = resetPath ? 'POST' : 'GET';
+      if (request.method !== method) {
+        response.setHeader('Allow', method);
+        throw new DebugError(405, 'method_not_allowed', '请求方法无效。');
+      }
+      const data = resetPath
+        ? await reset!.wait(resetInput(await readBody(request)))
+        : reset!.lookup(receiptId(decodeURIComponent(receiptMatch![1]!)));
+      response.statusCode = data.status === 'running' ? 202 : 200;
+      response.end(JSON.stringify({ data }));
+      return true;
     }
     const taskMatch =
       /^\/api\/v1\/debug\/tasks\/([^/]+)(?:\/(events)|\/model-calls\/([^/]+))?$/.exec(url.pathname);

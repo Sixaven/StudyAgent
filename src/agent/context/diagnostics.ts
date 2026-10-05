@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { observeExecution, isRealModelObservation } from '../observability/scope.js';
+import {
+  observeExecution,
+  isRealModelObservation,
+  hasExecutionObserver,
+} from '../observability/scope.js';
 import type { ContextSnapshot } from '../contracts.js';
 import type { ContextBudgetReport } from '../contracts.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -33,7 +37,7 @@ interface ModelCallScope {
 export const modelCallScope = new AsyncLocalStorage<ModelCallScope>();
 
 export function withModelCall<T>(scope: ModelCallScope, action: () => T): T {
-  if (scope.callId) {
+  if (scope.callId || !hasExecutionObserver()) {
     return modelCallScope.run(scope, action);
   }
   const callId = randomUUID();
@@ -172,6 +176,9 @@ export function emitModelInput(
   input: unknown,
   submitted: boolean,
 ): void {
+  if (source === 'script_context' && isRealModelObservation()) {
+    return;
+  }
   const scope = modelCallScope.getStore();
   if (scope?.callId) {
     observeExecution({ kind: 'model_input', callId: scope.callId, source, input, submitted });

@@ -57,6 +57,7 @@ export type ChatObservation =
 export type ChatObserver = (event: ChatObservation) => void;
 
 export interface TaskStore {
+  clearUser(userId: string): void;
   getTask(scope: ChatScope, taskId: string): ExternalTask | null;
   getActiveTask(scope: ChatScope): ExternalTask | null;
   getSuccessor(scope: ChatScope, taskId: string): ExternalTask | null;
