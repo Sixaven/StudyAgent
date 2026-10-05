@@ -23,9 +23,23 @@ const { values } = parseArgs({
 });
 
 if (!values.real) {
-  console.log('脚本模型模式：真实本地 HTTP、SSE、SQLite 与子进程故障恢复；不调用付费模型。');
+  console.log(
+    '脚本模型模式：聊天 0.4 / 调试 1.0；真实本地 HTTP、SSE、SQLite、重置闭环与子进程恢复；不调用付费模型。',
+  );
   const files = ['reading', 'acceptance', 'events', 'lifecycle'].map((name) =>
     fileURLToPath(new URL(`../../tests/integration/chat-api/${name}.test.js`, import.meta.url)),
+  );
+  files.push(
+    ...['environment', 'trace', 'context'].map((name) =>
+      fileURLToPath(new URL('../../tests/integration/debug/' + name + '.test.js', import.meta.url)),
+    ),
+  );
+  files.push(
+    ...['storage', 'coordinator', 'recovery'].map((name) =>
+      fileURLToPath(
+        new URL('../../tests/integration/debug/reset/' + name + '.test.js', import.meta.url),
+      ),
+    ),
   );
   const child = spawn(process.execPath, ['--test', ...files], { stdio: 'inherit' });
   process.exitCode = await new Promise<number>((resolve, reject) => {

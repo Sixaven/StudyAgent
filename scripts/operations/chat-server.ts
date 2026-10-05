@@ -101,7 +101,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       closing = true;
       // If shutdown cannot finish, leave durable facts for startup reconciliation.
       const deadline = setTimeout(() => {
-        console.error('关闭超过 10 秒，强制退出；下次启动核对未收尾任务。');
+        console.error(
+          '关闭超过 10 秒，强制退出；下次启动核对任务及重置回执，未完成重置使用原 ID 恢复。',
+        );
         process.exit(1);
       }, 10_000);
       void api

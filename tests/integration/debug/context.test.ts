@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { chatFixture } from '../../../scripts/support/langchain/chat-fixture.js';
 import { createScriptEngine } from '../../../fixtures/agent/langchain/script.js';
@@ -166,6 +167,9 @@ for (const engine of ['manual', 'langchain'] as const) {
         assert.ok(call.budget);
         assert.equal(call.stateVersion, inputs[i]!.facts?.stateVersion ?? null);
       }
+      const firstPreview = (await fetch(
+        taskUrl + '/model-calls/' + trace.modelCalls[0].callId,
+      ).then((r) => r.json())) as any;
       const calls = inputs.length;
       assert.equal((await fetch(taskUrl + '/model-calls/missing')).status, 404);
       await fetch(f.base + '/debug/learning-context');
@@ -178,6 +182,36 @@ for (const engine of ['manual', 'langchain'] as const) {
       assert.equal(after.data.learning.session.status, 'completed');
       assert.ok(after.data.learning.mastery);
       assert.equal(after.data.learning.pendingReview.status, 'pending');
+      const oldPreview = (await fetch(taskUrl + '/model-calls/' + trace.modelCalls[0].callId).then(
+        (r) => r.json(),
+      )) as any;
+      assert.deepEqual(oldPreview.data.preview, firstPreview.data.preview);
+      const reset = await fetch(f.base + '/debug/reset-learning', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: randomUUID(), expectedChatId: f.chatId }),
+      });
+      assert.equal(reset.status, 200);
+      const cleared = (await fetch(f.base + '/debug/learning-context').then((r) =>
+        r.json(),
+      )) as any;
+      assert.equal(cleared.data.scope, null);
+      assert.equal(cleared.data.learning, null);
+      assert.equal(
+        (await fetch(taskUrl + '/model-calls/' + trace.modelCalls[0].callId)).status,
+        404,
+      );
+      const next = await f.post('学习 Agent');
+      assert.equal(next.response.status, 202);
+      assert.equal((await f.finished(next.data.task.taskId)).status, 'completed');
+      const newTrace = (await fetch(f.base + '/debug/tasks/latest').then((r) => r.json())) as any;
+      assert.notEqual(newTrace.data.chatId, f.chatId);
+      assert.equal(newTrace.data.task.taskId, next.data.task.taskId);
+      assert.ok(newTrace.data.modelCalls.length > 0);
+      const learned = (await fetch(f.base + '/debug/learning-context').then((r) =>
+        r.json(),
+      )) as any;
+      assert.notEqual(learned.data.scope.sessionId, facts.scope.sessionId);
     } finally {
       await f.close();
     }

@@ -3,9 +3,20 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { chatFixture } from '../../../scripts/support/langchain/chat-fixture.js';
 import { openChatApi } from '../../../src/bootstrap/chat/api.js';
-import { loadDebugConfig } from '../../../src/bootstrap/debug/config.js';
+import { loadDebugConfig, validateDebugConfig } from '../../../src/bootstrap/debug/config.js';
 import { createScriptEngine } from '../../../fixtures/agent/langchain/script.js';
 import { createChatScript } from '../../../fixtures/agent/chat-script.js';
+
+test('capacity configuration cannot exceed the public page and preview wire limits', () => {
+  assert.throws(
+    () => validateDebugConfig({ ...loadDebugConfig(), maxEventPageBytes: 131073 }),
+    /capacity/,
+  );
+  assert.throws(
+    () => validateDebugConfig({ ...loadDebugConfig(), maxModelPreviewBytes: 65537 }),
+    /capacity/,
+  );
+});
 
 test('read-only, real labels, langchain and disabled debug reflect startup', async () => {
   const fixture = await chatFixture(createScriptEngine('langchain', createChatScript()));
@@ -43,9 +54,23 @@ test('read-only, real labels, langchain and disabled debug reflect startup', asy
     debug: { ...loadDebugConfig(), enabled: false },
   });
   try {
-    const response = await fetch(disabled.base + '/debug/environment');
-    assert.equal(response.status, 404);
-    assert.equal(((await response.json()) as any).error.code, 'debug_disabled');
+    for (const path of [
+      '/environment',
+      '/tasks/latest',
+      '/tasks/task',
+      '/tasks/task/events',
+      '/tasks/task/model-calls/call',
+      '/learning-context',
+      '/reset-learning',
+      '/reset-learning/requests/' + randomUUID(),
+    ]) {
+      const response = await fetch(
+        disabled.base + '/debug' + path,
+        path === '/reset-learning' ? { method: 'POST' } : {},
+      );
+      assert.equal(response.status, 404);
+      assert.equal(((await response.json()) as any).error.code, 'debug_disabled');
+    }
     assert.equal((await disabled.post('你好')).response.status, 202);
   } finally {
     await disabled.close();

@@ -33,6 +33,8 @@ export function validateDebugConfig(value: unknown): DebugConfig {
   const config = input as unknown as DebugConfig;
   if (
     config.maxEventPageBytes < 4096 ||
+    config.maxEventPageBytes > 131072 ||
+    config.maxModelPreviewBytes > 65536 ||
     config.maxBytesPerTask < config.maxEventPageBytes ||
     config.maxModelPreviewBytes > config.maxBytesPerTask
   ) {

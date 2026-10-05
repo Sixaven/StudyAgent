@@ -159,9 +159,17 @@ export async function openChatApi(options: {
         release: () => gate.release(),
       },
       (oldChatId) => {
-        debug.store.clearChat(options.userId, oldChatId);
-        events.clearChat(oldChatId);
-        replies.clearFinished();
+        for (const cleanup of [
+          () => debug.store.clearChat(options.userId, oldChatId),
+          () => events.clearChat(oldChatId),
+          () => replies.clearFinished(),
+        ]) {
+          try {
+            cleanup();
+          } catch {
+            // Independent cache cleanup must not prevent other resources from closing.
+          }
+        }
       },
     );
     const acceptance = new ChatAcceptance(
@@ -223,15 +231,19 @@ export async function openChatApi(options: {
       pendingTaskId,
       close(): Promise<void> {
         if (!closing) {
+          gate.close();
+          const resetClosed = reset.shutdown();
           closing = (async () => {
             const httpClosed = new Promise<void>((resolve) => server.close(() => resolve()));
             try {
               await execution?.close();
+              await resetClosed;
               replies.close();
               events.close();
               server.closeAllConnections();
               await httpClosed;
             } finally {
+              await resetClosed;
               await system.close();
             }
           })();

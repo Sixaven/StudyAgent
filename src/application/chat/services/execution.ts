@@ -319,7 +319,15 @@ export class ChatExecution {
     if (active) {
       this.replies?.freeze(active.taskId);
       active.controller.abort('user_stop');
-      await active.done;
+      try {
+        await active.done;
+      } catch (error) {
+        // A failed final storage write can reject done after finally released execution.
+        // Reset may proceed only when no executor can still write the old facts.
+        if (this.active !== null) {
+          throw error;
+        }
+      }
     }
   }
 

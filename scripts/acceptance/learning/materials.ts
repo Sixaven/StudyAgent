@@ -158,6 +158,8 @@ if (values.mode === 'offline') {
           }).engine
         : undefined;
     const api = await openChatApi({
+      serviceMode: values.mode === 'live' ? 'real' : 'script',
+      modelName: values.mode === 'live' ? modelConfig.model : 'offline-script',
       userId,
       port: 0,
       business,

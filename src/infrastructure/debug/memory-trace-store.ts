@@ -1,4 +1,5 @@
 import type { DebugConfig } from '../../bootstrap/debug/config.js';
+import { utf8Preview } from './model-preview.js';
 import type {
   DebugTraceStore,
   TraceScope,
@@ -46,7 +47,24 @@ export class MemoryTraceStore implements DebugTraceStore {
       return;
     }
     const record = { ...structuredClone(event), eventId: entry.next++ };
-    if (Buffer.byteLength(JSON.stringify(record), 'utf8') > this.config.maxEventPageBytes - 2048) {
+    const maximum = this.config.maxEventPageBytes - 2048;
+    if (Buffer.byteLength(JSON.stringify(record), 'utf8') > maximum) {
+      record.summary = utf8Preview(record.summary, 256).text;
+      if (record.tool) {
+        record.tool.inputSummary = utf8Preview(record.tool.inputSummary, 256).text;
+        if (record.tool.outputSummary !== null) {
+          record.tool.outputSummary = utf8Preview(record.tool.outputSummary, 256).text;
+        }
+        record.tool.truncated = true;
+        while (
+          record.tool.evidence.length > 0 &&
+          Buffer.byteLength(JSON.stringify(record), 'utf8') > maximum
+        ) {
+          record.tool.evidence.pop();
+        }
+      }
+    }
+    if (Buffer.byteLength(JSON.stringify(record), 'utf8') > maximum) {
       entry.dropped++;
       return;
     }

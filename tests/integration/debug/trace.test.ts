@@ -8,6 +8,36 @@ import { withExecutionObservation } from '../../../src/agent/observability/scope
 import { callChatModel } from '../../../src/agent/chat/routing/router.js';
 import { MemoryTraceStore } from '../../../src/infrastructure/debug/memory-trace-store.js';
 import { openChatApi } from '../../../src/bootstrap/chat/api.js';
+import { createEventProjection } from '../../../src/infrastructure/debug/event-projection.js';
+
+test('cancelled tools keep a distinct public result status', async () => {
+  const store = new MemoryTraceStore(loadDebugConfig());
+  const scope = { userId: 'a', chatId: 'c', taskId: 't' };
+  store.begin(scope);
+  await createEventProjection(
+    store,
+    'instance',
+    'script',
+    65536,
+  )(scope, {
+    kind: 'agent',
+    event: {
+      type: 'tool_finished',
+      taskId: 'runtime',
+      observation: {
+        callId: 'tool-call',
+        toolName: 'lookup',
+        round: 1,
+        validation: 'not_run',
+        result: { status: 'unavailable', reason: 'Call cancelled' },
+        elapsedMs: 1,
+        inputSummary: '',
+        outputSummary: 'Call cancelled',
+      },
+    },
+  });
+  assert.equal(store.read(scope).events[0]!.tool!.resultStatus, 'cancelled');
+});
 
 test('sync and async observer failures never retry or mutate model input', async () => {
   for (const asynchronous of [false, true]) {
@@ -84,6 +114,40 @@ test('cache snapshots isolate callers and oversized records consume no unbounded
   assert.equal(store.read(scope).traceAvailability, 'available');
   store.clearChat('a', 'c');
   assert.equal(store.read(scope).traceAvailability, 'unavailable');
+});
+
+test('oversized tool details truncate while retaining event identity and result', () => {
+  const store = new MemoryTraceStore({ ...loadDebugConfig(), maxEventPageBytes: 4096 });
+  const scope = { userId: 'a', chatId: 'c', taskId: 't' };
+  store.begin(scope);
+  store.append(scope, {
+    taskId: 't',
+    runtimeTaskId: 'runtime',
+    stage: 'learning',
+    kind: 'tool_finished',
+    round: 1,
+    callId: 'tool-call',
+    summary: 'lookup',
+    elapsedMs: 1,
+    occurredAt: new Date().toISOString(),
+    tool: {
+      name: 'lookup',
+      inputSummary: '😀'.repeat(5000),
+      validation: 'valid',
+      resultStatus: 'succeeded',
+      outputSummary: '中'.repeat(5000),
+      evidence: [],
+      truncated: false,
+    },
+  });
+  const snapshot = store.read(scope);
+  assert.equal(snapshot.events.length, 1);
+  const event = snapshot.events[0]!;
+  assert.equal(event.callId, 'tool-call');
+  assert.equal(event.tool!.resultStatus, 'succeeded');
+  assert.equal(event.tool!.truncated, true);
+  assert.doesNotMatch(event.tool!.inputSummary, /\uFFFD/);
+  assert.ok(Buffer.byteLength(JSON.stringify(event)) <= 2048);
 });
 
 test('restart keeps persistent task and clearly reports missing volatile trace', async () => {
@@ -179,6 +243,48 @@ test('bounded records report gaps and task eviction without changing saved resul
     )) as any;
     assert.equal(evicted.data.task.status, 'completed');
     assert.equal(evicted.data.traceUnavailableReason, 'expired_or_restarted');
+  } finally {
+    await f.close();
+  }
+});
+
+test('event paging counts UTF-8 bytes of the complete HTTP envelope', async () => {
+  const f = await chatFixture(createChatScript(), 5000, true, {
+    debug: { ...loadDebugConfig(), maxEventPageBytes: 4096 },
+  });
+  try {
+    const accepted = await f.post('学习 Agent');
+    await f.finished(accepted.data.task.taskId);
+    let after = 0;
+    const ids: number[] = [];
+    let pages = 0;
+    for (;;) {
+      const response = await fetch(
+        f.base +
+          '/debug/tasks/' +
+          accepted.data.task.taskId +
+          '/events?after=' +
+          after +
+          '&limit=100',
+      );
+      const text = await response.text();
+      assert.ok(Buffer.byteLength(text) <= 4096);
+      const { data } = JSON.parse(text);
+      ids.push(...data.events.map((event: any) => event.eventId));
+      pages++;
+      if (!data.hasMore) {
+        break;
+      }
+      assert.ok(data.nextAfter > after);
+      after = data.nextAfter;
+      assert.ok(pages < 100);
+    }
+    assert.ok(pages > 1);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.deepEqual(
+      ids,
+      [...ids].sort((a, b) => a - b),
+    );
   } finally {
     await f.close();
   }

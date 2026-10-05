@@ -1,6 +1,6 @@
 # StudyAgent 调试功能后端任务清单
 
-日期：2026-10-05。依据 DBG-2 方案；本清单只拆分任务，不表示功能已经实现。
+日期：2026-10-05。依据 DBG-2 方案；后端五个 Milestone 已实现并通过离线自动化与脚本验收；不代表 UI 或真实模型教学质量验收完成。
 
 默认工程根目录：`D:/VsCode/Project/StudyAgent`。下列文件路径均相对该后端工程。
 UI 工程为 `D:/Harmony/Project/StudyAgent`，本清单不安排 UI 文件修改。
@@ -82,8 +82,8 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
       同步正常发送和重放样例，并覆盖缺少 expectedChatId、旧身份及同 ID 不同输入；不能通过放宽校验保留旧样例。
 - [x] 修改 `tests/integration/chat-api/lifecycle.test.ts`
       升级停止与重试样例，保持先前资格、后继任务和幂等规则。
-- [x] 修改 `tests/integration/chat-api/reading.test.ts`
-      升级创建写事实的输入，确认 GET 仍按原契约读取。
+- [x] 复用 `tests/integration/chat-api/reading.test.ts`
+      现有写事实来自存储夹具，没有旧版 HTTP 发送正文；保留原 GET 契约并纳入回归，无需改写夹具。
 - [x] 修改 `tests/streaming/execution.test.ts`
       升级直接调用接受/控制服务的输入，确保累计预览和保存关联语义不受改动影响。
 - [x] 修改 `tests/agent/chat/routing.test.ts`
@@ -181,8 +181,8 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
       提供观察作用域与安全发布，隔离同步抛错和异步拒绝；迟到回调绑定原任务，不能使用全局当前任务变量。
 - [x] 修改 `src/application/chat/services/execution.ts`
       接受事务提交后创建调试作用域，记录已确认路由、消息保存和应用收尾后的终态；保持原终端 diagnostic 接收器。
-- [x] 修改 `src/agent/chat/runner.ts`
-      独立转发工具与运行事件，覆盖澄清、旧成果展示和独立追问；继续保持现有公共 progress 映射。
+- [x] 复用 `src/agent/chat/runner.ts`
+      保留现有公共 progress 和诊断映射；标准工具观测在两个引擎统一发出，外部任务作用域由 ChatExecution 注入，避免重复转发。
 - [x] 修改 `src/agent/chat/routing/router.ts`
       为路由及 callChatModel 起止提供调用身份，失败和取消仍结束观测，无 Runtime 的调用也可关联。
 - [x] 修改 `src/agent/runtime/runtime.ts`
@@ -473,13 +473,13 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
 
 文件与工作清单：
 
-- [ ] 修改 `src/application/debug/services/reset.ts`
+- [x] 修改 `src/application/debug/services/reset.ts`
       提供停止接受新重置及等待登记操作的能力，登记 Promise 独立于 response，终止异常不留下永久运行条目。
-- [ ] 修改 `src/bootstrap/chat/api.ts`
+- [x] 修改 `src/bootstrap/chat/api.ts`
       先停止接受，再取消/等待聊天和重置，释放预览与订阅后关闭 HTTP，最后调用业务系统 close。
-- [ ] 修改 `scripts/operations/chat-server.ts`
+- [x] 修改 `scripts/operations/chat-server.ts`
       信号关闭沿用统一入口，强制退出时保留可核对的持久事实，启动不自动重放模型或清理请求。
-- [ ] 修改 `tests/integration/debug/reset/coordinator.test.ts`
+- [x] 修改 `tests/integration/debug/reset/coordinator.test.ts`
       覆盖关闭与重置并发、无执行器关闭、事务失败后的门禁状态以及连接不被提前释放。
 
 ### AG-DBG-05-02：提供隔离恢复场景与后端接口闭环
@@ -499,17 +499,17 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
 
 文件与工作清单：
 
-- [ ] 新建 `tests/support/debug-process.ts`
+- [x] 新建 `tests/support/debug-process.ts`
       提供隔离进程和明确阶段信号，可在等待收尾、事务中、提交后响应前中断服务；不依赖不稳定固定 sleep 推断阶段。
-- [ ] 新建 `tests/integration/debug/reset/recovery.test.ts`
+- [x] 新建 `tests/integration/debug/reset/recovery.test.ts`
       分别验证三处崩溃的原子性与原 ID 恢复；第二次重置后重放第一回执不能删除新学习，旧 send/stop/retry 一律拒绝。
-- [ ] 修改 `tests/integration/debug/environment.test.ts`
+- [x] 修改 `tests/integration/debug/environment.test.ts`
       核对最终八个调试端点、版本和禁用行为，read/script/real 的实际信息不会混淆。
-- [ ] 修改 `tests/integration/debug/trace.test.ts`
+- [x] 修改 `tests/integration/debug/trace.test.ts`
       以两种引擎真实 HTTP 路径核对观测与正式消息，缓存缺失不影响 GET 正式事实，关闭日志不改变执行结果。
-- [ ] 修改 `tests/integration/debug/context.test.ts`
+- [x] 修改 `tests/integration/debug/context.test.ts`
       完成学习后查询事实及调用快照，重置后 scope/learning 为 null，旧 task/model-call 不可读，新聊天可重新产生记录。
-- [ ] 修改 `scripts/acceptance/chat-api.ts`
+- [x] 修改 `scripts/acceptance/chat-api.ts`
       在独立临时运行目录增加环境、任务/上下文、重置回执和重置后再次学习的脚本模型闭环，保留现有真实模型入口的显式调用方式。
 
 后端交付供前端依赖：环境和版本由 M1 提供，任务/事件由 M2 提供，当前事实与调用详情

@@ -137,11 +137,20 @@ export function createEventProjection(
         } else if (o.validation === 'rejected') {
           validation = 'invalid';
         }
+        let resultStatus: NonNullable<DebugEventRecord['tool']>['resultStatus'] = 'failed';
+        if (o.result.status === 'success') {
+          resultStatus = 'succeeded';
+        } else if (
+          o.result.status === 'unavailable' &&
+          ['Call cancelled', 'Call cancelled before execution'].includes(o.result.reason)
+        ) {
+          resultStatus = 'cancelled';
+        }
         tool = {
           name: o.toolName,
           inputSummary: o.inputSummary.slice(0, 2048),
           validation,
-          resultStatus: o.result.status === 'success' ? 'succeeded' : 'failed',
+          resultStatus,
           outputSummary: o.outputSummary.slice(0, 2048),
           evidence: evidenceMetadata(o.result),
           truncated: o.inputSummary.length > 2048 || o.outputSummary.length > 2048,

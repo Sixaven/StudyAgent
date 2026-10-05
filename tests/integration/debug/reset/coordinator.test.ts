@@ -58,6 +58,10 @@ test('reset waits for complete execution cleanup, shares request and gates all n
     const send = { requestId: randomUUID(), expectedChatId: f.chatId, text: '旧任务' };
     const accepted = (await post('/chat/messages', send).then((r) => r.json())) as any;
     await ready;
+    const events = await fetch(base + '/tasks/' + accepted.data.task.taskId + '/events');
+    assert.equal(events.status, 200);
+    const oldStream = events.text();
+    void oldStream.catch(() => {});
     const reset = { requestId: randomUUID(), expectedChatId: f.chatId };
     const first = post('/debug/reset-learning', reset);
     await Promise.race([
@@ -108,6 +112,11 @@ test('reset waits for complete execution cleanup, shares request and gates all n
     assert.deepEqual(await replay.then((r) => r.json()), receipt);
     assert.equal((await fetch(base + '/tasks/' + accepted.data.task.taskId)).status, 404);
     assert.equal((await fetch(base + '/debug/tasks/' + accepted.data.task.taskId)).status, 404);
+    assert.match(await oldStream, /event: task_finished/);
+    assert.equal(
+      (await fetch(base + '/tasks/' + accepted.data.task.taskId + '/events')).status,
+      404,
+    );
     const stale = await post('/chat/messages', send);
     assert.equal(((await stale.json()) as any).error.code, 'stale_chat');
     const current = await post('/chat/messages', {
@@ -196,3 +205,174 @@ test('strict reset inputs and missing receipts are explicit; resetting read-only
   }
 });
 
+test('shutdown refuses new resets while waiting for an already registered reset', async () => {
+  const f = await chatFixture();
+  await f.api.close();
+  const system = openBusinessSystem(f.business);
+  let release!: () => void;
+  const draining = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    const gate = new ChatWriteGate();
+    const service = new DebugResetService(
+      createResetUnit(system, 'alice'),
+      { block: () => gate.block(), drain: () => draining, release: () => gate.release() },
+      () => {},
+    );
+    const input = { requestId: randomUUID(), expectedChatId: f.chatId };
+    const pending = service.start(input);
+    let closed = false;
+    const closing = service.shutdown().then(() => {
+      closed = true;
+    });
+    await delay(10);
+    assert.equal(closed, false);
+    assert.throws(
+      () => service.start({ requestId: randomUUID(), expectedChatId: f.chatId }),
+      (error: any) => error.code === 'unavailable',
+    );
+    release();
+    const receipt = await pending;
+    await closing;
+    assert.equal(closed, true);
+    assert.deepEqual(service.lookup(input.requestId), receipt);
+    assert.throws(
+      () => service.start({ requestId: randomUUID(), expectedChatId: receipt.chatId }),
+      (error: any) => error.code === 'unavailable',
+    );
+  } finally {
+    release();
+    await system.close();
+    await f.close();
+  }
+});
+
+test('API close waits for reset and execution before releasing the database', async () => {
+  const f = await chatFixture();
+  await f.api.close();
+  let release!: () => void;
+  const cleanup = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let cancelled!: () => void;
+  const stopped = new Promise<void>((resolve) => {
+    cancelled = resolve;
+  });
+  const api = await openChatApi({
+    userId: 'alice',
+    port: 0,
+    business: f.business,
+    run: async (_task, _text, _session, hooks, signal) => {
+      started();
+      await new Promise<void>((resolve) =>
+        signal.addEventListener(
+          'abort',
+          () => {
+            cancelled();
+            resolve();
+          },
+          { once: true },
+        ),
+      );
+      await cleanup;
+      hooks.saved();
+      return { outcome: 'reply', success: false, runtimeReason: 'cancelled' };
+    },
+  });
+  try {
+    assert.ok(api.address && typeof api.address === 'object');
+    const base = `http://127.0.0.1:${api.address.port}/api/v1`;
+    const post = (path: string, body: unknown) =>
+      fetch(base + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    assert.equal(
+      (
+        await post('/chat/messages', {
+          requestId: randomUUID(),
+          expectedChatId: f.chatId,
+          text: '旧任务',
+        })
+      ).status,
+      202,
+    );
+    await ready;
+    const input = { requestId: randomUUID(), expectedChatId: f.chatId };
+    const resetting = post('/debug/reset-learning', input);
+    void resetting.catch(() => {});
+    await stopped;
+    let closed = false;
+    const closing = api.close();
+    assert.equal(api.close(), closing);
+    void closing.then(() => {
+      closed = true;
+    });
+    await delay(10);
+    assert.equal(closed, false);
+    release();
+    await closing;
+    await resetting.catch(() => null);
+    const reopened = await openChatApi({ userId: 'alice', business: f.business, port: 0 });
+    try {
+      assert.ok(reopened.address && typeof reopened.address === 'object');
+      const response = await fetch(
+        `http://127.0.0.1:${reopened.address.port}/api/v1/debug/reset-learning/requests/${input.requestId}`,
+      );
+      assert.equal(response.status, 200);
+      assert.notEqual(((await response.json()) as any).data.chatId, f.chatId);
+    } finally {
+      await reopened.close();
+    }
+  } finally {
+    release();
+    await api.close();
+    await f.close();
+  }
+});
+
+test('failed drain removes request registration and can resume while keeping writes blocked', async () => {
+  const f = await chatFixture();
+  await f.api.close();
+  const system = openBusinessSystem(f.business);
+  let attempts = 0;
+  try {
+    const gate = new ChatWriteGate();
+    const service = new DebugResetService(
+      createResetUnit(system, 'alice'),
+      {
+        block: () => gate.block(),
+        drain: async () => {
+          attempts++;
+          if (attempts === 1) {
+            throw new Error('idle not confirmed');
+          }
+        },
+        release: () => gate.release(),
+      },
+      () => {},
+    );
+    const input = { requestId: randomUUID(), expectedChatId: f.chatId };
+    await assert.rejects(service.start(input), (error: any) => error.code === 'unavailable');
+    assert.throws(
+      () => service.lookup(input.requestId),
+      (error: any) => error.code === 'reset_receipt_not_found',
+    );
+    assert.throws(
+      () => gate.assertWritable(),
+      (error: any) => error.code === 'reset_in_progress',
+    );
+    assert.equal((await service.start(input)).status, 'completed');
+    gate.assertWritable();
+    assert.equal(attempts, 2);
+  } finally {
+    await system.close();
+    await f.close();
+  }
+});

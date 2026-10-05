@@ -50,7 +50,7 @@ src/
   agent/               执行循环、上下文、双引擎、工具与聊天学习编排
   application/
     chat/              聊天应用契约及请求、任务生命周期
-    debug/             调试契约、能力接口与查询/重置协调（已初始化目录）
+    debug/             调试契约、能力接口与查询/重置协调
   infrastructure/      SQLite、模型、HTTP/SSE、来源与文件存储实现
     debug/             执行事件适配与有界调试记录存储
     http/debug/        独立调试 HTTP 适配
@@ -63,7 +63,7 @@ scripts/
   acceptance/          显式验收入口
   support/             脚本共用的样例与辅助代码
 tests/                 基础、业务、Agent 和集成检查
-config/                模型、执行器、来源与主题配置
+config/                模型、执行器、调试容量、来源与主题配置
 fixtures/              固定资料与演示场景
 docs/                  使用说明、设计、任务和验收记录
 ```
@@ -71,9 +71,9 @@ docs/                  使用说明、设计、任务和验收记录
 `var/`、`dist/`、`node_modules/` 分别存放运行数据、编译产物和依赖，不手工维护。
 `docs/` 默认被 Git 忽略，其中部分文档已单独跟踪；下方文档入口随本仓库维护。
 
-调试目录目前仅完成结构初始化，尚未提供调试 API、日志缓存或重置功能。应用服务依赖窄接口，
+调试后端已实现环境查询、有界执行记录、当前学习事实、实际模型输入预览及学习数据重置。应用服务依赖窄接口，
 Agent 与业务模块不依赖调试模块；学习数据清理规则与实现仍由 learning 模块拥有，
-请求和任务清理由对应应用存储负责，调试服务只协调。后续实现不应由调试目录集中删除业务表。
+请求和任务清理由对应应用存储负责，调试服务只协调。新增业务数据的清理能力由数据所属模块扩展。
 
 ## 快速开始
 
@@ -126,3 +126,18 @@ npm test
 - [LangChain 学习说明](docs/learning/langchain-agent.md)：框架 API、执行流程与双引擎对照。
 - [调试功能设计](docs/debug/debug-design.md)：公共框架、四项功能、重置一致性与实现边界。
 - [调试功能接入教程](docs/debug/adding-debug-feature.md)：新增查询、详情与入口的接入步骤。
+
+## 调试后端
+
+随 `npm run chat:serve` 启动，配置位于 `config/debug.json`；设置 `enabled=false` 后全部调试端点返回 `404/debug_disabled`。
+调试 HTTP 前缀为 `/api/v1/debug`，协议 1.0；聊天写协议 0.4 的 send/stop/retry 正文必须携带当前 `expectedChatId`。
+
+- `GET /environment` 查询实际模式、引擎、模型和服务实例。
+- `GET /tasks/latest`、`GET /tasks/{taskId}` 和 `GET /tasks/{taskId}/events` 读取任务与事件。
+- `GET /tasks/{taskId}/model-calls/{callId}`、`GET /learning-context` 分别读取调用时预览与当前事实。
+- `POST /reset-learning` 接受 `{ requestId, expectedChatId }`；`GET /reset-learning/requests/{requestId}` 核对持久回执。
+
+重置清理当前用户全部学习与聊天事实，保留知识资料、主题和采集数据。先取消并等待执行收尾，再同步事务清理、建立新 chat 和写回执。旧 chat 请求会被拒绝，同 ID 重放回执不会再次清理。执行缓存会因容量或重启丢失；已保存任务和回执仍可查询。
+
+`npm run chat:acceptance` 使用临时数据库和本地脚本/供应商 stub 覆盖全部端点、重置后再次学习及三个真实进程崩溃恢复点，不调用付费模型。
+详细行为见[接口契约](docs/debug/debug-api-contract.md)，测试过程见[TDD 记录](docs/acceptance/debug-backend-tdd.md)。HarmonyOS 调试界面及设备恢复验收由 UI 工程完成。

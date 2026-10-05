@@ -12,6 +12,8 @@ interface Pending {
 }
 export class DebugResetService {
   private active: Pending | null = null;
+  private closing = false;
+  private barrierOwned = false;
   constructor(
     private readonly unit: DebugResetUnit,
     private readonly barrier: DebugExecutionBarrier,
@@ -28,6 +30,9 @@ export class DebugResetService {
     throw new DebugError(404, 'reset_receipt_not_found', '没有找到此重置回执。');
   }
   start(input: ResetInput): Promise<ResetCompleted> {
+    if (this.closing) {
+      throw new DebugError(503, 'unavailable', '服务正在关闭。');
+    }
     const saved = this.unit.receipt(input.requestId);
     if (saved) {
       this.assertSame(saved.previousChatId, input.expectedChatId);
@@ -43,7 +48,10 @@ export class DebugResetService {
     if (this.unit.currentChatId() !== input.expectedChatId) {
       throw new DebugError(409, 'stale_chat', '聊天身份已过期。');
     }
-    this.barrier.block();
+    if (!this.barrierOwned) {
+      this.barrier.block();
+      this.barrierOwned = true;
+    }
     // Deferred microtask ensures registration and identity are visible before drain starts.
     let pending: Pending;
     const promise = Promise.resolve().then(async () => {
@@ -67,6 +75,7 @@ export class DebugResetService {
       } finally {
         if (drained) {
           this.barrier.release();
+          this.barrierOwned = false;
         }
         if (this.active === pending) {
           this.active = null;
@@ -99,6 +108,7 @@ export class DebugResetService {
     }
   }
   async shutdown(): Promise<void> {
+    this.closing = true;
     await this.active?.promise.catch(() => {});
   }
   private assertSame(original: string, expected: string): void {
