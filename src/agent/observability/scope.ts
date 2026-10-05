@@ -3,17 +3,19 @@ import type { ExecutionObservation, ExecutionObserver, ObservationScope } from '
 interface ActiveObservation {
   scope: ObservationScope;
   observer: ExecutionObserver;
+  modelMode: 'script' | 'real';
 }
 const executionScope = new AsyncLocalStorage<ActiveObservation>();
 export function withExecutionObservation<T>(
   scope: ObservationScope,
   observer: ExecutionObserver | undefined,
   action: () => T,
+  modelMode: 'script' | 'real' = 'script',
 ): T {
   if (!observer) {
     return action();
   }
-  return executionScope.run({ scope, observer }, action);
+  return executionScope.run({ scope, observer, modelMode }, action);
 }
 export function observeExecution(record: ExecutionObservation): void {
   const active = executionScope.getStore();
@@ -28,4 +30,8 @@ export function observeExecution(record: ExecutionObservation): void {
   } catch {
     /* observation never changes facts */
   }
+}
+
+export function isRealModelObservation(): boolean {
+  return executionScope.getStore()?.modelMode === 'real';
 }

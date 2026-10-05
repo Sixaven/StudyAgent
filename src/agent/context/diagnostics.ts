@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { observeExecution } from '../observability/scope.js';
+import { observeExecution, isRealModelObservation } from '../observability/scope.js';
 import type { ContextSnapshot } from '../contracts.js';
 import type { ContextBudgetReport } from '../contracts.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -9,7 +9,11 @@ export interface ModelRequestDiagnostic {
   outcome: 'checked' | 'overflow' | 'usage' | 'provider_error';
   rejectionSource: 'local' | 'provider' | null;
   budget: ContextBudgetReport;
-  usage?: { inputTokens: number; outputTokens: number; totalTokens: number } | null;
+  usage?: {
+    inputTokens: number | null;
+    outputTokens: number | null;
+    totalTokens: number | null;
+  } | null;
 }
 
 interface ModelCallScope {
@@ -18,6 +22,7 @@ interface ModelCallScope {
   stage?: 'route' | 'learning' | 'follow_up';
   round?: number;
   signal?: AbortSignal;
+  captureScriptContext?: boolean;
   budget?: BudgetInput | undefined;
   diagnostic?: (record: ModelRequestDiagnostic) => void;
   requestBudget?: ContextBudgetReport;
@@ -52,24 +57,29 @@ export function withModelCall<T>(scope: ModelCallScope, action: () => T): T {
     finished = true;
     scope.signal?.removeEventListener('abort', aborted);
     const overflow = modelContextOverflow(error);
+    let status: 'succeeded' | 'failed' | 'cancelled' | 'rejected' = 'succeeded';
+    if (overflow) {
+      status = 'rejected';
+    } else if (scope.signal?.aborted) {
+      status = 'cancelled';
+    } else if (error) {
+      status = 'failed';
+    }
     observeExecution({
       kind: 'model_finished',
       callId,
       occurredAt: new Date().toISOString(),
       elapsedMs: Math.max(0, performance.now() - started),
-      status: overflow
-        ? 'rejected'
-        : scope.signal?.aborted
-          ? 'cancelled'
-          : error
-            ? 'failed'
-            : 'succeeded',
+      status,
       rejectionSource: overflow?.source ?? null,
     });
   };
   scope.signal?.addEventListener('abort', aborted, { once: true });
   return modelCallScope.run(scope, () => {
     try {
+      if (scope.context && scope.captureScriptContext !== false) {
+        emitModelInput('script_context', scope.context, true);
+      }
       const result = action();
       if (result && typeof (result as unknown as PromiseLike<unknown>).then === 'function') {
         return Promise.resolve(result).then(
@@ -153,5 +163,17 @@ export function emitContextDiagnostic(
     }
   } catch {
     // A log failure must not change task state or trigger another model call.
+  }
+}
+
+/** Receives constructed input only; observers cannot retain SDK instances in execution state. */
+export function emitModelInput(
+  source: 'provider_request' | 'script_context',
+  input: unknown,
+  submitted: boolean,
+): void {
+  const scope = modelCallScope.getStore();
+  if (scope?.callId) {
+    observeExecution({ kind: 'model_input', callId: scope.callId, source, input, submitted });
   }
 }

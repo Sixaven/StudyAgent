@@ -1,3 +1,4 @@
+import { emitModelInput } from '../../../agent/context/diagnostics.js';
 import { ChatOpenAI } from '@langchain/openai';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { AIMessageChunk } from '@langchain/core/messages';
@@ -189,7 +190,9 @@ export function createLangChainChatModel(
         if (typeof init?.body !== 'string') {
           throw new Error('Expected serialized model request');
         }
+        emitModelInput('provider_request', JSON.parse(init.body), false);
         const budget = checkRequest(config, JSON.parse(init.body));
+        emitModelInput('provider_request', JSON.parse(init.body), true);
         const response = await (options.fetch ?? fetch)(target, init);
         if (!response.ok) {
           return rejectResponse(response, budget);

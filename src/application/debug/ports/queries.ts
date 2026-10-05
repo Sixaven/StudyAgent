@@ -7,3 +7,13 @@ export interface DebugQueries {
   task(taskId: string): DebugTaskSummary;
   latest(): { chatId: string; task: DebugTaskSummary | null };
 }
+
+export interface CurrentLearningReadPort {
+  read(): {
+    chatId: string;
+    snapshot: ReturnType<
+      import('../../../business/learning/services/context-service.js').ContextService['getSession']
+    > | null;
+    topicName: string | null;
+  };
+}

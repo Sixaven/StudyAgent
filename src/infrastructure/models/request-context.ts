@@ -58,16 +58,17 @@ export function reportUsage(value: unknown, budget: ContextBudgetReport): void {
   const input = data?.prompt_tokens ?? data?.input_tokens;
   const output = data?.completion_tokens ?? data?.output_tokens;
   const total = data?.total_tokens;
-  const valid = [input, output, total].every(
-    (count) => Number.isSafeInteger(count) && Number(count) >= 0,
-  );
+  const count = (value: unknown): number | null =>
+    Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : null;
+  const inputTokens = count(input),
+    outputTokens = count(output),
+    totalTokens = count(total);
+  const valid = inputTokens !== null || outputTokens !== null || totalTokens !== null;
   emitModelDiagnostic({
     outcome: 'usage',
     rejectionSource: null,
     budget,
-    usage: valid
-      ? { inputTokens: Number(input), outputTokens: Number(output), totalTokens: Number(total) }
-      : null,
+    usage: valid ? { inputTokens, outputTokens, totalTokens } : null,
   });
 }
 

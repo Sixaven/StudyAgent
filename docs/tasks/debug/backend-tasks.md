@@ -242,17 +242,17 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
 
 文件与工作清单：
 
-- [ ] 修改 `src/business/learning/services/context-service.ts`
+- [x] 修改 `src/business/learning/services/context-service.ts`
       将现有会话读取复用为可加入已有同步事务的能力，原 getSession 行为保持；不导入调试 DTO。
-- [ ] 新建 `src/application/debug/services/learning-context.ts`
+- [x] 新建 `src/application/debug/services/learning-context.ts`
       组合当前 scope、stateVersion、session、步骤、评价存在性、mastery 和 pendingReview，按契约截断摘要并保留空值。
-- [ ] 修改 `src/bootstrap/chat/api.ts`
+- [x] 修改 `src/bootstrap/chat/api.ts`
       在同一读取边界内解析 pointer、调用 ContextService 和主题读取，避免版本与会话混合；存储故障不投影为空会话。
-- [ ] 修改 `src/bootstrap/debug/create-debug.ts`
+- [x] 修改 `src/bootstrap/debug/create-debug.ts`
       注入具名学习事实读取能力，不给予调试服务完整业务管理入口。
-- [ ] 修改 `src/infrastructure/http/debug/routes.ts`
+- [x] 修改 `src/infrastructure/http/debug/routes.ts`
       挂载 learning-context GET，无当前会话为 200/null，故障为明确不可用。
-- [ ] 新建 `tests/integration/debug/context.test.ts`
+- [x] 新建 `tests/integration/debug/context.test.ts`
       覆盖未学习、待回答、评价后和完成后事实，检查版本一致、摘要截断及真实读取故障。
 
 ### AG-DBG-03-02：捕获最终模型输入及调用诊断
@@ -270,29 +270,29 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
 
 文件与工作清单：
 
-- [ ] 新建 `src/infrastructure/debug/model-preview.ts`
+- [x] 新建 `src/infrastructure/debug/model-preview.ts`
       对允许请求字段和 script ContextSnapshot 做投影、脱敏和 UTF-8 截断，originalBytes 统计脱敏后截断前长度。
-- [ ] 修改 `src/agent/observability/contracts.ts`
+- [x] 修改 `src/agent/observability/contracts.ts`
       增加最终输入、提交状态和诊断观察类型，保持无调试 DTO/供应商类型依赖。
-- [ ] 修改 `src/agent/context/diagnostics.ts`
+- [x] 修改 `src/agent/context/diagnostics.ts`
       关联真实调用预算、usage、拒绝来源及提交状态，没有数据保持未知，不从估算伪造 token。
-- [ ] 修改 `src/infrastructure/models/chat-model.ts`
+- [x] 修改 `src/infrastructure/models/chat-model.ts`
       在 manual 最终请求构造和实际发送边界发出观测，预算拒绝仍可保留 submitted=false 的允许预览。
-- [ ] 修改 `src/infrastructure/models/langchain/model.ts`
+- [x] 修改 `src/infrastructure/models/langchain/model.ts`
       在自定义 fetch 实际 JSON body 边界捕获 LangChain 最终请求，保持 SDK 的调用、流式和错误处理语义。
-- [ ] 修改 `src/infrastructure/models/request-context.ts`
+- [x] 修改 `src/infrastructure/models/request-context.ts`
       使最终预算检查和供应商 usage 通过同一调用身份发布；供应商未返回的分项保持 null，不推算缺失 totalTokens。
-- [ ] 修改 `src/agent/chat/routing/router.ts`
+- [x] 修改 `src/agent/chat/routing/router.ts`
       在脚本调用前观察实际传入上下文，路由/追问与引擎模型调用采用相同身份规则。
-- [ ] 修改 `src/agent/runtime/runtime.ts`
+- [x] 修改 `src/agent/runtime/runtime.ts`
       捕获 manual 脚本模型的实际输入，source 为 script_context，不以重新构造的网络请求代替。
-- [ ] 修改 `src/agent/engines/langchain/middleware.ts`
+- [x] 修改 `src/agent/engines/langchain/middleware.ts`
       保留 LangChain 调用作用域，使脚本适配器的实际输入捕获绑定同一 task/call；不能用框架转换前的上下文冒充脚本最终输入。
-- [ ] 修改 `fixtures/agent/langchain/script.ts`
+- [x] 修改 `fixtures/agent/langchain/script.ts`
       在 LearningScriptModel 重建并交给 script 的实际 ContextSnapshot 边界发出 script_context 观测；覆盖框架工具描述和消息转换后的真实输入，不导入调试应用 DTO。
-- [ ] 修改 `src/infrastructure/debug/event-projection.ts`
+- [x] 修改 `src/infrastructure/debug/event-projection.ts`
       将新观测投影到对应调用记录，关联预算、证据和事实版本；未构造输入保留 preview=null。
-- [ ] 修改 `tests/integration/debug/context.test.ts`
+- [x] 修改 `tests/integration/debug/context.test.ts`
       覆盖实际发送与最终裁剪一致、脚本输入、本地/供应商拒绝、脱敏、截断和缺少 usage，不再次调用模型恢复预览。
 
 ### AG-DBG-03-03：提供指定调用详情与稳定索引
@@ -311,13 +311,13 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
 
 文件与工作清单：
 
-- [ ] 修改 `src/application/debug/services/trace.ts`
+- [x] 修改 `src/application/debug/services/trace.ts`
       增加具名模型调用读取，taskId 内关联 callId，记录不存在与任务不存在分别返回规定错误。
-- [ ] 修改 `src/infrastructure/debug/memory-trace-store.ts`
+- [x] 修改 `src/infrastructure/debug/memory-trace-store.ts`
       完成调用索引、预算、usage 和快照的联合容量管理，索引不能留下声称可读却已淘汰的详情。
-- [ ] 修改 `src/infrastructure/http/debug/routes.ts`
+- [x] 修改 `src/infrastructure/http/debug/routes.ts`
       挂载 model-calls GET，返回明确 checkedAt、serverInstanceId 和原任务身份。
-- [ ] 修改 `tests/integration/debug/context.test.ts`
+- [x] 修改 `tests/integration/debug/context.test.ts`
       覆盖不同任务同 callId 隔离、当前事实变化后旧快照稳定、模型调用失败但详情可读，以及已淘汰预览的 trace_unavailable。
 
 ## Milestone 4：后端重置事务与可核对回执

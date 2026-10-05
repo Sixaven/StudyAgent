@@ -1,3 +1,5 @@
+import { DebugLearningContextService } from '../../application/debug/services/learning-context.js';
+import type { CurrentLearningReadPort } from '../../application/debug/ports/queries.js';
 import { MemoryTraceStore } from '../../infrastructure/debug/memory-trace-store.js';
 import { createEventProjection } from '../../infrastructure/debug/event-projection.js';
 import { DebugTraceService } from '../../application/debug/services/trace.js';
@@ -26,13 +28,18 @@ export function createDebug(
   });
   const store = new MemoryTraceStore(config);
   const observer = config.enabled
-    ? createEventProjection(store, environment.read().serverInstanceId, startup.model)
+    ? createEventProjection(
+        store,
+        environment.read().serverInstanceId,
+        startup.model,
+        config.maxModelPreviewBytes,
+      )
     : undefined;
   return {
     environment,
     store,
     observer,
-    handler(queries: ChatQueries, userId: string) {
+    handler(queries: ChatQueries, userId: string, currentLearning: CurrentLearningReadPort) {
       return createDebugRoutes(
         config.enabled,
         environment,
@@ -44,6 +51,7 @@ export function createDebug(
           config.maxEventPageBytes,
           startup.serviceMode !== 'read',
         ),
+        new DebugLearningContextService(currentLearning),
       );
     },
   };

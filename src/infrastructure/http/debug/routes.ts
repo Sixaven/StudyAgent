@@ -1,3 +1,4 @@
+import type { DebugLearningContextService } from '../../../application/debug/services/learning-context.js';
 import type { DebugTraceService } from '../../../application/debug/services/trace.js';
 import { pageInteger } from './validation.js';
 import { rejectQuery } from './validation.js';
@@ -13,6 +14,7 @@ export function createDebugRoutes(
   enabled: boolean,
   environment: DebugEnvironmentService,
   trace?: DebugTraceService,
+  learning?: DebugLearningContextService,
 ): DebugHandler {
   return async (request, response, url) => {
     if (!url.pathname.startsWith('/api/v1/debug/')) {
@@ -23,7 +25,11 @@ export function createDebugRoutes(
     }
     const taskMatch =
       /^\/api\/v1\/debug\/tasks\/([^/]+)(?:\/(events)|\/model-calls\/([^/]+))?$/.exec(url.pathname);
-    if (url.pathname !== '/api/v1/debug/environment' && !taskMatch) {
+    if (
+      url.pathname !== '/api/v1/debug/environment' &&
+      url.pathname !== '/api/v1/debug/learning-context' &&
+      !taskMatch
+    ) {
       throw new DebugError(404, 'not_found', '接口不存在。');
     }
     if (request.method !== 'GET') {
@@ -31,7 +37,8 @@ export function createDebugRoutes(
       throw new DebugError(405, 'method_not_allowed', '此接口只接受 GET。');
     }
     rejectQuery(url, taskMatch?.[2] ? ['after', 'limit'] : []);
-    let data: unknown = environment.read();
+    let data: unknown =
+      url.pathname === '/api/v1/debug/learning-context' ? learning!.read() : environment.read();
     if (taskMatch && trace) {
       const id = decodeURIComponent(taskMatch[1]!);
       if (taskMatch[2]) {

@@ -143,6 +143,7 @@ export async function openChatApi(options: {
         options.diagnostic,
         replies,
         debug.observer,
+        serviceMode === 'real' ? 'real' : 'script',
       );
     }
     const acceptance = new ChatAcceptance(
@@ -162,7 +163,31 @@ export async function openChatApi(options: {
     const server = createChatServer(
       queries,
       execution ? { acceptance, events, lifecycle } : undefined,
-      debug.handler(queries, options.userId),
+      debug.handler(queries, options.userId, {
+        read() {
+          return system.learning.chatTransactions.run(
+            (database) => new SqliteTaskStore(database),
+            (work, tasks) => {
+              const chat = system.learning.chatTransactions.getOrCreate(work, options.userId);
+              const pointer = tasks.getPointer({ userId: options.userId, chatId: chat.id });
+              const snapshot = pointer.currentSessionId
+                ? system.learning.context.getSessionInTransaction(
+                    work.learning,
+                    options.userId,
+                    pointer.currentSessionId,
+                  )
+                : null;
+              return {
+                chatId: chat.id,
+                snapshot,
+                topicName: snapshot
+                  ? system.learning.topics.get(snapshot.session.topicId).name
+                  : null,
+              };
+            },
+          );
+        },
+      }),
     );
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);

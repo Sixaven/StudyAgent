@@ -1,3 +1,4 @@
+import { emitModelInput } from '../../agent/context/diagnostics.js';
 import type { ContextSnapshot, Model } from '../../agent/contracts.js';
 import { readChatStream } from './chat-stream.js';
 import type { ModelConfig } from './model-config.js';
@@ -34,8 +35,10 @@ export function createChatModel(
           }
         : {}),
     });
+    emitModelInput('provider_request', JSON.parse(body), false);
     const budget = checkRequest(config, JSON.parse(body));
     combined.throwIfAborted();
+    emitModelInput('provider_request', JSON.parse(body), true);
     const response = await request(config.baseUrl.replace(/\/$/, '') + '/chat/completions', {
       method: 'POST',
       signal: combined,

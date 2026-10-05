@@ -64,6 +64,7 @@ export class ChatExecution {
     private readonly diagnostic?: ContextDiagnosticSink,
     private readonly replies?: ReplyStreams,
     private readonly executionObserver?: ExecutionObserver,
+    private readonly modelMode: 'script' | 'real' = 'script',
   ) {}
 
   get writable(): boolean {

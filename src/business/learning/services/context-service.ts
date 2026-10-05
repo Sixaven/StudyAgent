@@ -1,3 +1,4 @@
+import type { LearningTransaction } from '../ports/learning-store.js';
 import { BusinessError, type PageRequest, type UserTopicScope } from '../../shared/contracts.js';
 import type { LearningStore } from '../ports/learning-store.js';
 import { requireSession, requireText } from './service-support.js';
@@ -28,26 +29,29 @@ export class ContextService {
   }
 
   getSession(userId: string, sessionId: string) {
-    return this.store.transaction((transaction) => {
-      const session = requireSession(transaction, userId, sessionId);
-      const steps = transaction.listSteps(userId, sessionId);
+    return this.store.transaction((transaction) =>
+      this.getSessionInTransaction(transaction, userId, sessionId),
+    );
+  }
 
-      return {
-        scope: {
-          userId,
-          topicId: session.topicId,
-          sessionId,
-        },
-        stateVersion: transaction.getStateVersion(session),
-        session,
-        currentStep:
-          steps.find((step) => step.status === 'awaiting_answer') ?? steps.at(-1) ?? null,
-        nextSequence: steps.length,
-        mastery: transaction.getMastery(session),
-        pendingReview: transaction.getPendingReview(session),
-        completion: transaction.getCompletion(userId, sessionId),
-      };
-    });
+  getSessionInTransaction(transaction: LearningTransaction, userId: string, sessionId: string) {
+    const session = requireSession(transaction, userId, sessionId);
+    const steps = transaction.listSteps(userId, sessionId);
+
+    return {
+      scope: {
+        userId,
+        topicId: session.topicId,
+        sessionId,
+      },
+      stateVersion: transaction.getStateVersion(session),
+      session,
+      currentStep: steps.find((step) => step.status === 'awaiting_answer') ?? steps.at(-1) ?? null,
+      nextSequence: steps.length,
+      mastery: transaction.getMastery(session),
+      pendingReview: transaction.getPendingReview(session),
+      completion: transaction.getCompletion(userId, sessionId),
+    };
   }
 
   getSubmission(userId: string, sessionId: string, stepId: string) {

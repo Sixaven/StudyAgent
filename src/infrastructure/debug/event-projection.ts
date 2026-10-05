@@ -1,3 +1,4 @@
+import { modelPreview, debugBudget, evidenceMetadata } from './model-preview.js';
 import type {
   ExecutionObserver,
   ObservationScope,
@@ -12,6 +13,7 @@ export function createEventProjection(
   store: DebugTraceStore,
   instance: string,
   model: string | null,
+  maxPreviewBytes: number,
 ): ExecutionObserver {
   return (scope: ObservationScope, record: ExecutionObservation) => {
     if (record.kind === 'execution_started') {
@@ -27,6 +29,16 @@ export function createEventProjection(
     let runtimeTaskId: string | null = null;
     let kind: DebugEventRecord['kind'];
     let summary: string;
+    if (record.kind === 'model_input') {
+      const call = snapshot.calls.find((c) => c.call.callId === record.callId);
+      if (call) {
+        store.call(scope, {
+          ...call,
+          preview: modelPreview(record.source, record.input, record.submitted, maxPreviewBytes),
+        });
+      }
+      return;
+    }
     if (record.kind === 'model_started') {
       stage = record.stage;
       round = record.round;
@@ -50,8 +62,8 @@ export function createEventProjection(
         elapsedMs: null,
         rejectionSource: null,
         stateVersion: record.context?.facts?.stateVersion ?? null,
-        evidence: [],
-        budget: null,
+        evidence: evidenceMetadata(record.context?.fragments),
+        budget: record.context?.budget ? debugBudget(record.context.budget) : null,
         usage: null,
         preview: null,
       };
@@ -65,6 +77,25 @@ export function createEventProjection(
       round = call.call.round;
       callId = record.callId;
       if (record.kind === 'model_diagnostic') {
+        const diagnostic = record.diagnostic;
+        store.call(scope, {
+          ...call,
+          budget: debugBudget(diagnostic.budget),
+          usage: diagnostic.outcome === 'usage' ? (diagnostic.usage ?? null) : call.usage,
+          rejectionSource: diagnostic.rejectionSource ?? call.rejectionSource,
+        });
+        store.append(scope, {
+          taskId: scope.taskId,
+          runtimeTaskId: null,
+          stage,
+          kind: 'context_checked',
+          round,
+          callId,
+          summary: diagnostic.outcome,
+          elapsedMs: null,
+          tool: null,
+          occurredAt: new Date().toISOString(),
+        });
         return;
       }
       kind = 'model_finished';
@@ -111,7 +142,7 @@ export function createEventProjection(
                 : 'not_checked',
           resultStatus: o.result.status === 'success' ? 'succeeded' : 'failed',
           outputSummary: o.outputSummary.slice(0, 2048),
-          evidence: [],
+          evidence: evidenceMetadata(o.result),
           truncated: o.inputSummary.length > 2048 || o.outputSummary.length > 2048,
         };
       } else if (event.type === 'context_built' || event.type === 'context_overflow') {

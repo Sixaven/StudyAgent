@@ -7,6 +7,13 @@ export interface ObservationScope {
   taskId: string;
 }
 export type ExecutionObservation =
+  | {
+      kind: 'model_input';
+      callId: string;
+      source: 'provider_request' | 'script_context';
+      submitted: boolean;
+      input: unknown;
+    }
   | { kind: 'agent'; event: AgentEvent }
   | {
       kind: 'execution_started' | 'route_resolved' | 'message_saved' | 'task_finished';

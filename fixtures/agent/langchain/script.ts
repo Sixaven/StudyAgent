@@ -1,3 +1,4 @@
+import { emitModelInput } from '../../../src/agent/context/diagnostics.js';
 import { createManualEngine } from '../../../src/agent/engines/manual.js';
 import { createLangChainEngine } from '../../../src/agent/engines/langchain/engine.js';
 import type { EngineName } from '../../../src/agent/engines/contracts.js';
@@ -94,16 +95,15 @@ export class LearningScriptModel extends BaseChatModel {
     }
     const signal = options.signal ?? new AbortController().signal;
     signal.throwIfAborted();
-    const action = await this.script(
-      {
-        system,
-        messages: history,
-        tools: this.descriptions,
-        ...(facts ? { facts } : {}),
-        ...(fragments ? { fragments } : {}),
-      },
-      signal,
-    );
+    const actual: ContextSnapshot = {
+      system,
+      messages: history,
+      tools: this.descriptions,
+      ...(facts ? { facts } : {}),
+      ...(fragments ? { fragments } : {}),
+    };
+    emitModelInput('script_context', actual, true);
+    const action = await this.script(actual, signal);
     signal.throwIfAborted();
     const message =
       action.kind === 'final'
