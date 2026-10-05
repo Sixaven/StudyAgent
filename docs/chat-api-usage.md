@@ -2,6 +2,8 @@
 
 M5–M7 已交付 v0.3 服务端读取、接受、查询、SSE、停止、重试和重启核对。HarmonyOS API 20 模拟器已完成脚本模型与真实 HTTP/SSE、SQLite 的联调；真实模型端到端教学质量、真机和来源外链成功打开仍待验收。
 
+2026-10-04 的 v0.4 扩展接入预览缓存、HTTP/SSE 与 UI 预览链路。当前模型正文生产 F01–F03 尚未接入，原 script／real 聊天仍按现有流程保存完整回复；新增检查使用可信受控执行器验证预览先于保存，不把它记录为真实模型流式完成。实施范围见 [跨层任务](tasks/streaming/streaming-cross-layer-tasks.md)。
+
 ## 启动
 
 使用 Node.js 22.17+（22.x）：
@@ -103,7 +105,7 @@ text 保留原文，最长 2000 Unicode 码点；空白、格式错误和超长�
 
 用户消息、请求记录、任务、成果关联及最新指针同一 SQLite 事务接受；之后才运行模型。运行错误体现在任务，GET 仍返回 200。模型只提出意图，代码绑定用户、会话和原题；主题仅匹配已有项，歧义要求澄清。未给时长按 20 分钟并保存说明。追问独立保存，不推进待答题；评价读取已接受原消息。继续时可复用已保存原题，不新增相同气泡。
 
-任务 savedMessages 按原任务 ArtifactLink 收集，包含创建或引用的消息，因此同一任务可能包含保留旧 requestId/taskId 的原题。legacy/local 的归属允许空值。引用保留 Evidence 快照，citationId 在消息内按原顺序生成；previews=[]、draftId=null。
+任务 savedMessages 按原任务 ArtifactLink 收集，包含创建或引用的消息，因此同一任务可能包含保留旧 requestId/taskId 的原题。legacy/local 的归属允许空值。引用保留 Evidence 快照，citationId 在消息内按原顺序生成；正式消息 draftId=null。活跃任务可带 previews 和独立 streamRevision，终态返回空预览；预览不进入 SQLite 或历史消息。
 
 revision 随公开状态、原因、错误、canRetry 或已关联消息集合改变而递增。GET 不递增，内部 runtimeTaskId 和解析目标更新不递增。模型终止不直接等于公开完成；应用核对保存结果后才确定终态，失败也可带已保存评价。仅最近已接受发送/重试的 failed/cancelled 任务，且能按已确认目标安全恢复、没有直接后继或活跃任务时 canRetry=true。接受新消息/重试原子撤销旧资格并递增版本，停止和查询不推进 latestTask。
 
@@ -115,16 +117,24 @@ revision 随公开状态、原因、错误、canRetry 或已关联消息集合�
 
 ## SSE
 
-四类事件的 data 都含 chatId、taskId、requestId：
+六类事件的 data 都含 chatId、taskId、requestId：
 
 | event | payload |
 |---|---|
 | task_snapshot | `{ task }`，第一帧 |
 | task_progress | `{ phase }`，仅 processing/searching/saving |
-| message_saved | `{ message, taskRevision }`，完整已提交消息 |
+| reply_preview | `{ taskRevision, streamRevision, preview }`，累计全文、稳定 draftId/order |
+| reply_discarded | `{ taskRevision, streamRevision, draftId, reason }`，丢弃确定无效的预览 |
+| message_saved | `{ message, taskRevision, streamRevision, committedDraftId }`，完整已提交消息及可空替换关联 |
 | task_finished | `{ task }`，收尾和槽位释放后的最终快照 |
 
-先订阅缓冲、再同步读取快照，过滤快照覆盖的保存事件。连接内 id 递增，不提供 Last-Event-ID 持久重放；重连重新核对快照。终态订阅只发快照后关闭。默认 15 秒心跳，单连接缓冲上限 256 KiB，超限断开后客户端查询恢复。断开不取消生成，EOF 也不是完成证据。不发送 token 增量、工具参数或推理。
+先订阅缓冲、再同步读取快照，按持久版本与 streamRevision 分别过滤覆盖事件。连接内 id 递增，不提供 Last-Event-ID 持久重放；重连重新核对当前已发布正文及正式成果。终态订阅只发快照后关闭。默认 15 秒心跳，完整 UTF-8 帧上限 8 MiB、单连接积压上限 16 MiB；慢客户端超限断开后重新核对。断开不取消生成，EOF 也不是完成证据。预览仅来自允许展示的正文，不转发原始工具参数或推理。
+
+### 正文生产器接入
+
+可信执行器可使用 `ExecutionHooks.preview({sourceId, order, text})` 更新累计正文；应用立即发布首片，后续约 100 ms 合并。完整校验和业务保存成功后调用 `saved({sourceId, messageId})`，应用核对该 messageId 属于当前任务助手成果，再发布正式替换关联。无效来源调用 `discardPreview(sourceId, reason)`；停止信号到达后忽略迟到预览与丢弃，已提交成果仍可通知。sourceId 是内部来源身份，不是模型或 UI 自行提供的业务操作标识。
+
+`openChatApi` 的可选 `run` 是可信依赖注入，用于受控检查与后续执行器接入；不能与 model／engine 同时指定，不新增客户端模拟接口。跨层检查入口为 `tests/streaming/execution.test.ts`，覆盖预览、断线、真实保存、停止等待收尾、失败及原成果复用。
 
 外部任务默认总时限 180 秒，路由和追问各调用一次模型，单次默认 60 秒，均支持取消；真实模式使用配置的单次超时和上下文预算。学习循环继续沿用已有轮数和工具次数限制。独立调用使用保守字节估算，必需上下文超限时失败，不截断原问题或证据后假装完整回答。
 
