@@ -2,7 +2,7 @@
 
 日期：2026-10-04。结论：BIZ-STREAM-01、BIZ-STREAM-02 已完成，F07 的业务保存与成果定位检查通过。
 
-任务范围见 [业务层清单](../tasks/streaming/streaming-response-business-tasks.md)，正式保存约定见 [业务使用说明](../business-layer-usage.md)。本次仅实施 BIZ-STREAM-01、BIZ-STREAM-02。
+任务范围见 [业务层清单](../tasks/streaming/streaming-response-business-tasks.md)，正式保存约定见 [F07 业务保存说明](../learning/streaming-business-persistence.md)。本次仅实施 BIZ-STREAM-01、BIZ-STREAM-02。
 
 ## 实际交付
 
@@ -63,4 +63,4 @@ F07 的正式消息身份、原操作重放、文件库重开、三条保存路�
 
 本次业务阶段的验收结论仅针对 F07。流式片段生成、预览缓存、SSE、停止、客户端展示及跨层联合验收由各自负责层交付；本记录中的全量回归结果不代表本会话完成了这些功能。现有并行工作区中的其他层改动不计入本次交付。
 
-本次无需修改业务生产代码、数据库结构或返回契约。使用文档、任务清单与本记录沿用 docs 的默认 Git 忽略规则；没有新增 README 公共导航或执行提交。
+本次无需修改业务生产代码、数据库结构或返回契约。任务清单、本记录和检查用例已纳入 Git；原本补充在被忽略的业务使用说明中的 F07 约定另存为 `docs/learning/streaming-business-persistence.md` 并纳入版本控制。旧使用说明保持不动，未新增 README 公共导航。

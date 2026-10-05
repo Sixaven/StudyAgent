@@ -61,6 +61,8 @@
   在聊天业务入口说明中补充 F07 的完整提交约定：appendAssistant 直接返回正式消息；appendStep 和 submitEvaluation 通过完整 operation key、sessionId/stepId 与 MessageLink.kind 定位对应消息。写明消息集合不等于单条反馈，不按正文或顺序猜测身份；反馈始终来自已保存评价。
 - [x] 修改 `docs/business-layer-usage.md`
   说明事务提交与外部观察的边界：业务只接收完整输入；同步返回后才进行外部通知，通知异常不能补偿删除已提交消息。临时预览身份不加入本次业务输入或指纹；现有可选 draftId 保持原有契约，本次流式预览不使用它。
+- [x] 新建 `docs/learning/streaming-business-persistence.md`
+  将上述 F07 使用约定单独保存并纳入 Git，避免遗漏在被忽略的旧使用说明中；保留原说明的其他内容。正式保存约定见 [F07 业务保存说明](../../learning/streaming-business-persistence.md)。
 
 ### BIZ-STREAM-02：补齐正式提交的关系与故障检查
 
@@ -90,4 +92,4 @@
 
 当前不要求增加 links 或 feedbackMessageId 到写入返回。若后续明确要求一次写入返回即可识别消息，需另行形成具体契约变更任务，并处理 chat_operations 中已缓存的旧返回 JSON；不能只修改 result() 后假定旧操作重放具备新字段。
 
-本文件是本地规划资料，沿用 docs 的忽略规则；本次不新增 README 公共链接，不修改统一方案或其他层任务。
+本文件、F07 验收记录和独立使用说明已单独纳入 Git，docs 目录的默认忽略规则保持不变；本次不新增 README 公共链接，不修改统一方案或其他层任务。
