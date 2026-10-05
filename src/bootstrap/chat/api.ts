@@ -142,13 +142,19 @@ export async function openChatApi(options: {
         recovery,
         options.diagnostic,
         replies,
+        debug.observer,
       );
     }
     const acceptance = new ChatAcceptance(
       unit,
       queries,
       options.userId,
-      (task, text, sessionId) => execution!.dispatch(task, text, sessionId),
+      (task, text, sessionId) => {
+        if (debugConfig.enabled) {
+          debug.store.begin(task);
+        }
+        execution!.dispatch(task, text, sessionId);
+      },
       () => !!execution?.writable,
     );
     const lifecycle = new ChatLifecycle(unit, queries, options.userId, recovery, execution);
@@ -156,7 +162,7 @@ export async function openChatApi(options: {
     const server = createChatServer(
       queries,
       execution ? { acceptance, events, lifecycle } : undefined,
-      debug.handler,
+      debug.handler(queries, options.userId),
     );
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);

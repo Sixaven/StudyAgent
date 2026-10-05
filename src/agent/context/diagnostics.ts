@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { observeExecution } from '../observability/scope.js';
+import type { ContextSnapshot } from '../contracts.js';
 import type { ContextBudgetReport } from '../contracts.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { BudgetInput } from './budget.js';
@@ -10,6 +13,11 @@ export interface ModelRequestDiagnostic {
 }
 
 interface ModelCallScope {
+  callId?: string;
+  context?: ContextSnapshot;
+  stage?: 'route' | 'learning' | 'follow_up';
+  round?: number;
+  signal?: AbortSignal;
   budget?: BudgetInput | undefined;
   diagnostic?: (record: ModelRequestDiagnostic) => void;
   requestBudget?: ContextBudgetReport;
@@ -20,10 +28,75 @@ interface ModelCallScope {
 export const modelCallScope = new AsyncLocalStorage<ModelCallScope>();
 
 export function withModelCall<T>(scope: ModelCallScope, action: () => T): T {
-  return modelCallScope.run(scope, action);
+  if (scope.callId) {
+    return modelCallScope.run(scope, action);
+  }
+  const callId = randomUUID();
+  scope.callId = callId;
+  const started = performance.now();
+  const stage = scope.stage ?? 'learning';
+  observeExecution({
+    kind: 'model_started',
+    callId,
+    stage,
+    round: scope.round ?? 1,
+    occurredAt: new Date().toISOString(),
+    ...(scope.context ? { context: scope.context } : {}),
+  });
+  let finished = false;
+  const aborted = () => finish(new Error('cancelled'));
+  const finish = (error?: unknown) => {
+    if (finished) {
+      return;
+    }
+    finished = true;
+    scope.signal?.removeEventListener('abort', aborted);
+    const overflow = modelContextOverflow(error);
+    observeExecution({
+      kind: 'model_finished',
+      callId,
+      occurredAt: new Date().toISOString(),
+      elapsedMs: Math.max(0, performance.now() - started),
+      status: overflow
+        ? 'rejected'
+        : scope.signal?.aborted
+          ? 'cancelled'
+          : error
+            ? 'failed'
+            : 'succeeded',
+      rejectionSource: overflow?.source ?? null,
+    });
+  };
+  scope.signal?.addEventListener('abort', aborted, { once: true });
+  return modelCallScope.run(scope, () => {
+    try {
+      const result = action();
+      if (result && typeof (result as unknown as PromiseLike<unknown>).then === 'function') {
+        return Promise.resolve(result).then(
+          (value) => {
+            finish();
+            return value;
+          },
+          (error) => {
+            finish(error);
+            throw error;
+          },
+        ) as T;
+      }
+      finish();
+      return result;
+    } catch (error) {
+      finish(error);
+      throw error;
+    }
+  });
 }
 
 export function emitModelDiagnostic(record: ModelRequestDiagnostic): void {
+  const current = modelCallScope.getStore();
+  if (current?.callId) {
+    observeExecution({ kind: 'model_diagnostic', callId: current.callId, diagnostic: record });
+  }
   try {
     modelCallScope.getStore()?.diagnostic?.(structuredClone(record));
   } catch {

@@ -1,3 +1,5 @@
+import { withExecutionObservation, observeExecution } from '../../../agent/observability/scope.js';
+import type { ExecutionObserver } from '../../../agent/observability/contracts.js';
 import {
   emitContextDiagnostic,
   type ContextDiagnosticSink,
@@ -61,6 +63,7 @@ export class ChatExecution {
     private readonly recovery?: ChatRecovery,
     private readonly diagnostic?: ContextDiagnosticSink,
     private readonly replies?: ReplyStreams,
+    private readonly executionObserver?: ExecutionObserver,
   ) {}
 
   get writable(): boolean {
@@ -71,7 +74,11 @@ export class ChatExecution {
     const controller = new AbortController();
     this.replies?.start(task.taskId);
     // The microtask starts only after acceptance committed and reserved this slot.
-    const done = Promise.resolve().then(() => this.execute(task, text, sessionId, controller));
+    const done = Promise.resolve().then(() =>
+      withExecutionObservation(task, this.executionObserver, () =>
+        this.execute(task, text, sessionId, controller),
+      ),
+    );
     this.active = { taskId: task.taskId, controller, done };
     // A storage failure can leave a durable running record for startup recovery.
     // Never repeat the accepted input or produce an unhandled rejection.
@@ -99,6 +106,7 @@ export class ChatExecution {
     sessionId: string | null,
     controller: AbortController,
   ) {
+    observeExecution({ kind: 'execution_started', summary: 'accepted' });
     const freeze = () => this.replies?.freeze(initial.taskId);
     controller.signal.addEventListener('abort', freeze, { once: true });
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -144,6 +152,7 @@ export class ChatExecution {
       }
       const streamRevision = this.replies?.snapshot(initial.taskId).streamRevision ?? 0;
       for (const message of view.fresh) {
+        observeExecution({ kind: 'message_saved', summary: message.id });
         this.publish({
           type: 'message_saved',
           taskId: initial.taskId,
@@ -163,6 +172,7 @@ export class ChatExecution {
         }),
       resolved: (action) => {
         update({ action });
+        observeExecution({ kind: 'route_resolved', summary: action.action });
       },
       session: (id) => {
         this.unit.run((work) => {
@@ -298,6 +308,7 @@ export class ChatExecution {
     }
     const view = this.queries.task(initial.taskId);
     if (!isActiveStatus(view.task.status)) {
+      observeExecution({ kind: 'task_finished', summary: view.task.status });
       this.publish({ type: 'task_finished', taskId: initial.taskId, view });
     }
   }

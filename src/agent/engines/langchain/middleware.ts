@@ -1,3 +1,4 @@
+import { observeExecution } from '../../observability/scope.js';
 import { createMiddleware } from 'langchain';
 import {
   AIMessage,
@@ -82,6 +83,7 @@ export function createExecution(
     }
   }
   function emit(event: AgentEvent): void {
+    observeExecution({ kind: 'agent', event });
     try {
       dependencies.events?.(freezeData(structuredClone(event)));
     } catch {
@@ -186,6 +188,9 @@ export function createExecution(
         const response = await waitForModel(
           withModelCall(
             {
+              context: context,
+              round,
+              signal: signal,
               budget: dependencies.modelBudget,
               diagnostic: (diagnostic) => {
                 emit({ type: 'model_request', taskId: input.taskId, round, diagnostic });

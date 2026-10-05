@@ -7,3 +7,20 @@ export function rejectQuery(url: URL, allowed: string[] = []): void {
     }
   }
 }
+
+export function pageInteger(url: URL, key: string, fallback: number, maximum: number): number {
+  const raw = url.searchParams.get(key);
+  if (raw === null) {
+    return fallback;
+  }
+  const value = Number(raw);
+  if (
+    !/^\d+$/.test(raw) ||
+    !Number.isSafeInteger(value) ||
+    value < (key === 'limit' ? 1 : 0) ||
+    value > maximum
+  ) {
+    throw new DebugError(400, 'invalid_input', '分页整数无效。');
+  }
+  return value;
+}

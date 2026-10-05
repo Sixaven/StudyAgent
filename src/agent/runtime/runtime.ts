@@ -1,3 +1,4 @@
+import { observeExecution } from '../observability/scope.js';
 import {
   freezeData,
   ModelProtocolError,
@@ -108,6 +109,7 @@ export async function runTask(
     );
   }
   function emit(event: Parameters<EventSink>[0]): void {
+    observeExecution({ kind: 'agent', event });
     try {
       dependencies.events?.(freezeData(structuredClone(event)));
     } catch {
@@ -168,6 +170,9 @@ export async function runTask(
         action = await waitForModel(
           withModelCall(
             {
+              context: modelInput,
+              round,
+              signal: modelSignal,
               budget: dependencies.modelBudget,
               diagnostic: (diagnostic) => {
                 emit({ type: 'model_request', taskId: input.taskId, round, diagnostic });

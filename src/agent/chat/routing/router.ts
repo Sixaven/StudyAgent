@@ -76,6 +76,9 @@ export async function callChatModel(
     const result = await waitForModel(
       withModelCall(
         {
+          context,
+          stage: context.system.startsWith('CHAT_FOLLOW_UP') ? 'follow_up' : 'route',
+          signal: combined,
           budget: inputBudget,
           diagnostic: (request) =>
             diagnostic?.(request.budget, request.outcome === 'overflow', request),

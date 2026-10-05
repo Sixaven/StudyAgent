@@ -151,13 +151,13 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
 
 文件与工作清单：
 
-- [ ] 新建 `src/infrastructure/debug/memory-trace-store.ts`
+- [x] 新建 `src/infrastructure/debug/memory-trace-store.ts`
       实现事件递增 ID、模型调用记录、UTF-8 容量统计和有限任务保留；整条页响应计入上限，超大记录截断，不截断标识或枚举。
-- [ ] 新建 `src/infrastructure/debug/event-projection.ts`
+- [x] 新建 `src/infrastructure/debug/event-projection.ts`
       将受控观测转换为具名事件与工具详情，保留校验、失败、取消和证据元数据；禁止直接序列化 Error 或 Runtime 全状态。
-- [ ] 修改 `src/bootstrap/debug/create-debug.ts`
+- [x] 修改 `src/bootstrap/debug/create-debug.ts`
       按启动配置创建唯一记录存储，禁用时不建立采集链，不另创建数据库连接。
-- [ ] 新建 `tests/integration/debug/trace.test.ts`
+- [x] 新建 `tests/integration/debug/trace.test.ts`
       覆盖页字节上限、增量缺口、调用索引淘汰、无记录与重启实例变化，并确认缓存作用域隔离。
 
 ### AG-DBG-02-02：接入外部任务与两种引擎的执行观测
@@ -175,25 +175,25 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
 
 文件与工作清单：
 
-- [ ] 新建 `src/agent/observability/contracts.ts`
+- [x] 新建 `src/agent/observability/contracts.ts`
       定义与调试 DTO 无依赖的执行观测和可信作用域类型，覆盖外部 task/runtime/round/call 关联。
-- [ ] 新建 `src/agent/observability/scope.ts`
+- [x] 新建 `src/agent/observability/scope.ts`
       提供观察作用域与安全发布，隔离同步抛错和异步拒绝；迟到回调绑定原任务，不能使用全局当前任务变量。
-- [ ] 修改 `src/application/chat/services/execution.ts`
+- [x] 修改 `src/application/chat/services/execution.ts`
       接受事务提交后创建调试作用域，记录已确认路由、消息保存和应用收尾后的终态；保持原终端 diagnostic 接收器。
-- [ ] 修改 `src/agent/chat/runner.ts`
+- [x] 修改 `src/agent/chat/runner.ts`
       独立转发工具与运行事件，覆盖澄清、旧成果展示和独立追问；继续保持现有公共 progress 映射。
-- [ ] 修改 `src/agent/chat/routing/router.ts`
+- [x] 修改 `src/agent/chat/routing/router.ts`
       为路由及 callChatModel 起止提供调用身份，失败和取消仍结束观测，无 Runtime 的调用也可关联。
-- [ ] 修改 `src/agent/runtime/runtime.ts`
+- [x] 修改 `src/agent/runtime/runtime.ts`
       在 manual 模型与工具边界补齐标准观测，不把观察回调交给模型或变成受控工具。
-- [ ] 修改 `src/agent/engines/langchain/middleware.ts`
+- [x] 修改 `src/agent/engines/langchain/middleware.ts`
       将 LangChain 模型/工具边界映射为同一观测，防止中间件与公共发送边界重复计数。
-- [ ] 修改 `src/agent/context/diagnostics.ts`
+- [x] 修改 `src/agent/context/diagnostics.ts`
       将预算和 usage 绑定对应调用，继续保留原接收器和失败隔离；不依赖 application/debug。
-- [ ] 修改 `src/bootstrap/chat/api.ts`
+- [x] 修改 `src/bootstrap/chat/api.ts`
       注入观察适配器和作用域，关闭调试时正常聊天不依赖记录设施。
-- [ ] 修改 `tests/integration/debug/trace.test.ts`
+- [x] 修改 `tests/integration/debug/trace.test.ts`
       覆盖两种引擎及 route/learning/follow_up、观测异常、取消和无 Runtime 路径，核对正式成果与模型调用次数未改变。
 
 ### AG-DBG-02-03：提供任务摘要与事件分页查询
@@ -211,15 +211,15 @@ Agent、模型与业务存储接入。悬浮入口、页面、FakeDebugService�
 
 文件与工作清单：
 
-- [ ] 新建 `src/application/debug/services/trace.ts`
+- [x] 新建 `src/application/debug/services/trace.ts`
       组合持久任务摘要、调用索引和记录可用信息；查询限定当前用户当前 chat，未知任务返回 not_found。
-- [ ] 修改 `src/infrastructure/http/debug/routes.ts`
+- [x] 修改 `src/infrastructure/http/debug/routes.ts`
       挂载 latest、指定任务和 events 三个 GET，latest 优先匹配；available 空页与 unavailable 空页的状态准确。
-- [ ] 修改 `src/infrastructure/http/debug/validation.ts`
+- [x] 修改 `src/infrastructure/http/debug/validation.ts`
       实现 after 非负安全整数、limit 默认 50/上限 100 和重复/未知参数拒绝。
-- [ ] 修改 `src/bootstrap/debug/create-debug.ts`
+- [x] 修改 `src/bootstrap/debug/create-debug.ts`
       将已有聊天任务查询转换为窄读取接口，不能让 HTTP 层直接查询 SQL。
-- [ ] 修改 `tests/integration/debug/trace.test.ts`
+- [x] 修改 `tests/integration/debug/trace.test.ts`
       覆盖 latest 无任务、指定已失败任务、跨用户/旧 chat、分页缺口和持久摘要在缓存缺失时仍可读。
 
 ## Milestone 3：当前学习事实与模型调用快照

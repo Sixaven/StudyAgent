@@ -1,3 +1,7 @@
+import { MemoryTraceStore } from '../../infrastructure/debug/memory-trace-store.js';
+import { createEventProjection } from '../../infrastructure/debug/event-projection.js';
+import { DebugTraceService } from '../../application/debug/services/trace.js';
+import type { ChatQueries } from '../../application/chat/services/queries.js';
 import { randomUUID } from 'node:crypto';
 import type { DebugEnvironment } from '../../application/debug/contracts/environment.js';
 import { DebugEnvironmentService } from '../../application/debug/services/environment.js';
@@ -20,5 +24,27 @@ export function createDebug(
       resetLearning: true,
     },
   });
-  return { environment, handler: createDebugRoutes(config.enabled, environment) };
+  const store = new MemoryTraceStore(config);
+  const observer = config.enabled
+    ? createEventProjection(store, environment.read().serverInstanceId, startup.model)
+    : undefined;
+  return {
+    environment,
+    store,
+    observer,
+    handler(queries: ChatQueries, userId: string) {
+      return createDebugRoutes(
+        config.enabled,
+        environment,
+        new DebugTraceService(
+          queries,
+          store,
+          userId,
+          environment.read().serverInstanceId,
+          config.maxEventPageBytes,
+          startup.serviceMode !== 'read',
+        ),
+      );
+    },
+  };
 }
