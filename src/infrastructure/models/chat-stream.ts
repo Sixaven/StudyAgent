@@ -1,4 +1,5 @@
-import { ModelProtocolError, type ModelAction } from '../../agent/contracts.js';
+import { ModelProtocolError, type ModelAction, type ToolCallDelta } from '../../agent/contracts.js';
+import { observeSafely } from '../../agent/streaming/contracts.js';
 
 type PartialCall = { id: string; name: string; arguments: string };
 
@@ -8,6 +9,7 @@ export async function readChatStream(
   signal: AbortSignal,
   onDelta?: (text: string) => void,
   onUsage?: (usage: unknown) => void,
+  onToolCallDelta?: (delta: ToolCallDelta) => void,
 ): Promise<ModelAction> {
   if (!response.body) {
     throw new ModelProtocolError('Missing response body');
@@ -26,6 +28,7 @@ export async function readChatStream(
   signal.addEventListener('abort', cancel, { once: true });
 
   function frame(value: string): void {
+    signal.throwIfAborted();
     const data = value
       .split(/\r?\n/)
       .filter((line) => line.startsWith('data:'))
@@ -69,7 +72,7 @@ export async function readChatStream(
         throw new ModelProtocolError('Invalid text delta');
       }
       text += delta.content;
-      onDelta?.(delta.content);
+      observeSafely(() => onDelta?.(delta.content));
     }
     if (delta.tool_calls !== undefined) {
       if (!Array.isArray(delta.tool_calls)) {
@@ -83,11 +86,18 @@ export async function readChatStream(
           throw new ModelProtocolError('Unsupported tool type');
         }
         const call = calls.get(item.index) ?? { id: '', name: '', arguments: '' };
+        const toolDelta: {
+          index: number;
+          id?: string;
+          nameDelta?: string;
+          argumentsDelta?: string;
+        } = { index: item.index };
         if (item.id !== undefined) {
           if (typeof item.id !== 'string' || (call.id && call.id !== item.id)) {
             throw new ModelProtocolError('Invalid tool identity');
           }
           call.id = item.id;
+          toolDelta.id = item.id;
         }
         if (item.function !== undefined) {
           if (!item.function || typeof item.function !== 'object') {
@@ -100,10 +110,18 @@ export async function readChatStream(
                 throw new ModelProtocolError('Invalid tool argument fragment');
               }
               call[key] += part;
+              if (key === 'name') {
+                toolDelta.nameDelta = part;
+              } else {
+                toolDelta.argumentsDelta = part;
+              }
             }
           }
         }
         calls.set(item.index, call);
+        if (!signal.aborted) {
+          observeSafely(() => onToolCallDelta?.(toolDelta));
+        }
       }
     }
     if (choice.finish_reason !== undefined && choice.finish_reason !== null) {
@@ -138,6 +156,7 @@ export async function readChatStream(
     if (!done || !finish) {
       throw new ModelProtocolError('Incomplete model stream');
     }
+    signal.throwIfAborted();
     if (finish === 'stop' && calls.size === 0 && text.trim()) {
       return { kind: 'final', text };
     }

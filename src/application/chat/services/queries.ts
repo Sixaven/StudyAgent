@@ -1,19 +1,32 @@
-import { ChatApiError, type ExternalTask } from '../contracts.js';
+import { ChatApiError, isActiveStatus, type ExternalTask } from '../contracts.js';
 import type { ChatReadUnit, ChatReadWork, TaskView } from '../ports.js';
+import type { ReplyStreams } from '../streaming/reply-streams.js';
 
-function snapshot(work: ChatReadWork, task: ExternalTask | null): TaskView | null {
+function snapshot(
+  work: ChatReadWork,
+  task: ExternalTask | null,
+  replies?: Pick<ReplyStreams, 'snapshot'>,
+): TaskView | null {
   if (!task) {
     return null;
   }
   const artifacts = work.getArtifacts(task, task.taskId);
   const messages = new Map(artifacts.messages.map((message) => [message.id, message]));
-  return { task, savedMessages: [...messages.values()].sort((a, b) => a.sequence - b.sequence) };
+  const stream = isActiveStatus(task.status)
+    ? (replies?.snapshot(task.taskId) ?? { streamRevision: 0, previews: [] })
+    : { streamRevision: 0, previews: [] };
+  return {
+    task,
+    savedMessages: [...messages.values()].sort((a, b) => a.sequence - b.sequence),
+    ...stream,
+  };
 }
 
 export class ChatQueries {
   constructor(
     private readonly unit: ChatReadUnit,
     private readonly userId: string,
+    private readonly replies?: Pick<ReplyStreams, 'snapshot'>,
   ) {}
 
   chat() {
@@ -24,10 +37,11 @@ export class ChatQueries {
       return {
         chatId: chat.id,
         page: work.getMessages(scope, undefined, 50),
-        activeTask: snapshot(work, work.tasks.getActiveTask(scope)),
+        activeTask: snapshot(work, work.tasks.getActiveTask(scope), this.replies),
         latestTask: snapshot(
           work,
           pointer.latestTaskId ? work.tasks.getTask(scope, pointer.latestTaskId) : null,
+          this.replies,
         ),
       };
     });
@@ -56,6 +70,7 @@ export class ChatQueries {
       const result = snapshot(
         work,
         work.tasks.getTask({ userId: this.userId, chatId: chat.id }, taskId),
+        this.replies,
       );
       if (!result) {
         throw new ChatApiError(404, 'not_found', '任务不存在。');
@@ -72,7 +87,7 @@ export class ChatQueries {
       if (!request) {
         throw new ChatApiError(404, 'not_found', '请求不存在。');
       }
-      const task = snapshot(work, work.tasks.getTask(scope, request.taskId));
+      const task = snapshot(work, work.tasks.getTask(scope, request.taskId), this.replies);
       if (!task) {
         throw new ChatApiError(503, 'unavailable', '任务记录暂不可用。');
       }

@@ -17,7 +17,7 @@ export function createChatModel(
     throw new Error('Missing model credential: set ' + config.apiKeyEnv);
   }
   const request = options.fetch ?? fetch;
-  return async (context, signal, onDelta) => {
+  return async (context, signal, onDelta, onToolCallDelta) => {
     const combined = AbortSignal.any([signal, AbortSignal.timeout(config.modelTimeoutMs)]);
     const body = JSON.stringify({
       model: config.model,
@@ -48,9 +48,15 @@ export function createChatModel(
     }
     let usage: unknown = null;
     try {
-      return await readChatStream(response, combined, onDelta, (value) => {
-        usage = value;
-      });
+      return await readChatStream(
+        response,
+        combined,
+        onDelta,
+        (value) => {
+          usage = value;
+        },
+        onToolCallDelta,
+      );
     } finally {
       reportUsage(usage, budget);
     }

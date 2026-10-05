@@ -3,7 +3,7 @@ import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
 import { freezeData, ModelProtocolError, type TerminationReason } from '../../contracts.js';
 import { ContextOverflow } from '../../runtime/context.js';
 import type { AgentEngine } from '../contracts.js';
-import { asProjectModel } from '../../../infrastructure/models/langchain/model.js';
+import { asProjectModel, toolCallDeltas } from '../../../infrastructure/models/langchain/model.js';
 import { createExecution, EngineStop } from './middleware.js';
 import { frameworkTools } from './tools.js';
 
@@ -31,7 +31,12 @@ export function createLangChainEngine(model: BaseChatModel): AgentEngine {
             recursionLimit: execution.limits.maxRounds * 6 + 10,
             callbacks: [
               {
-                handleLLMNewToken(token) {
+                handleLLMNewToken(token, _indices, _runId, _parentRunId, _tags, fields) {
+                  const chunk = fields?.chunk;
+                  const message = chunk && 'message' in chunk ? chunk.message : undefined;
+                  for (const fragment of toolCallDeltas(message)) {
+                    execution.toolDelta(fragment);
+                  }
                   execution.delta(token);
                 },
               },

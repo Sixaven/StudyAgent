@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { BusinessError } from '../../business/shared/contracts.js';
 import { ChatExecutionError } from '../../application/chat/contracts.js';
 import type { Evidence } from '../../business/knowledge/index.js';
@@ -19,6 +20,9 @@ import { routeChat, callChatModel, routingTopics } from './routing/router.js';
 import { buildRoutingContext, followUpModelContext } from './routing/context.js';
 import { uniqueEvidence } from '../context/projection.js';
 import { chatLearningBusiness } from './tools.js';
+import { createWriteAssociation } from '../streaming/write-association.js';
+import { createFollowUpProjection } from '../streaming/reply-projector.js';
+import { observeSafely, type ReplySource } from '../streaming/contracts.js';
 
 export function createChatRunner(
   business: ChatBusiness,
@@ -30,6 +34,7 @@ export function createChatRunner(
   const budget = options.context ?? {};
   contextBudget(budget);
   return async (task, text, sessionId, hooks, signal, turn) => {
+    const association = createWriteAssociation(business, task, hooks);
     const diagnostic = (
       stage: ContextDiagnostic['stage'],
       report: ContextBudgetReport,
@@ -114,15 +119,22 @@ export function createChatRunner(
         return { success: true, outcome: 'display', runtimeReason: null };
       }
     }
-    const saveReply = (content: string, references: readonly Evidence[] = [], suffix = 'reply') => {
+    const saveReply = (
+      content: string,
+      references: readonly Evidence[] = [],
+      suffix = 'reply',
+      source?: ReplySource,
+    ) => {
       signal.throwIfAborted();
       hooks.progress('saving');
-      business.messages.appendAssistant({
+      const operationId = task.requestId + ':' + suffix;
+      const existed = source ? association.assistantExists(operationId) : null;
+      const saved = business.messages.appendAssistant({
         userId: task.userId,
         chatId: task.chatId,
         requestId: task.requestId,
         taskId: task.taskId,
-        operationId: task.requestId + ':' + suffix,
+        operationId,
         content,
         references,
         ...(action.sessionId
@@ -134,7 +146,11 @@ export function createChatRunner(
             }
           : {}),
       });
-      hooks.saved();
+      if (source) {
+        association.assistantSaved(source, saved, existed);
+      } else {
+        observeSafely(() => hooks.saved());
+      }
     };
     if (action.action === 'clarify') {
       let reply = clarificationReply(action, snapshot);
@@ -205,21 +221,39 @@ export function createChatRunner(
         saveReply('已找到相关资料，但完整证据超出本次处理预算。请缩小问题范围后再试。');
         return { success: true, outcome: 'needs_clarification', runtimeReason: null };
       }
-      const reply = await callChatModel(
-        model,
-        selected.context,
-        signal,
-        options.modelTimeoutMs,
-        budget,
-        (report, overflow, request) => diagnostic('follow_up', report, overflow, null, 1, request),
-      );
-      if (reply.kind !== 'final' || !reply.text.trim()) {
-        throw new Error('Expected a complete follow-up reply');
+      const projection = createFollowUpProjection({
+        externalTaskId: task.taskId,
+        runtimeTaskId: randomUUID(),
+        observer: association.observer,
+      });
+      try {
+        const reply = await callChatModel(
+          model,
+          selected.context,
+          signal,
+          options.modelTimeoutMs,
+          budget,
+          (report, overflow, request) =>
+            diagnostic('follow_up', report, overflow, null, 1, request),
+          projection.delta,
+        );
+        if (reply.kind !== 'final' || !reply.text.trim()) {
+          throw new Error('Expected a complete follow-up reply');
+        }
+        const matched = projection.complete(reply.text);
+        saveReply(reply.text, selected.evidence, 'reply', matched ? projection.source : undefined);
+        return { success: true, outcome: 'reply', runtimeReason: null };
+      } catch (error) {
+        association.observer.discard?.(
+          projection.source,
+          signal.aborted ? 'superseded' : 'invalid_generation',
+        );
+        throw error;
+      } finally {
+        projection.close();
       }
-      saveReply(reply.text, selected.evidence);
-      return { success: true, outcome: 'reply', runtimeReason: null };
     }
-    const learning = chatLearningBusiness(business, task, hooks);
+    const learning = chatLearningBusiness(business, task, hooks, association);
     const start = learning.sessions.start.bind(learning.sessions);
     learning.sessions.start = (input) => {
       const session = start({ ...input, originalRequest: text });
@@ -232,6 +266,8 @@ export function createChatRunner(
     const runner = createLearningRunner({
       business: learning,
       engine,
+      reply: { externalTaskId: task.taskId, observer: association.observer },
+      writes: association.writes,
       ...(options.context ? { context: options.context } : {}),
       ...(options.modelTimeoutMs ? { limits: { modelTimeoutMs: options.modelTimeoutMs } } : {}),
       events(event) {

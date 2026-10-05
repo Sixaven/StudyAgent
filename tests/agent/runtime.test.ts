@@ -4,7 +4,13 @@ import { BusinessError } from '../../src/business/shared/contracts.js';
 import { createAgent } from '../../src/bootstrap/agent/create-agent.js';
 import { createToolRegistry, type ToolDefinition } from '../../src/agent/tools/tools.js';
 import { createDemoTool, createScriptedModel } from '../../scripts/support/agent/agent-fakes.js';
-import type { AgentEvent, TaskInput, ModelAction } from '../../src/agent/contracts.js';
+import type {
+  AgentEvent,
+  TaskInput,
+  ModelAction,
+  ToolCallDelta,
+} from '../../src/agent/contracts.js';
+import type { ReplySource } from '../../src/agent/streaming/contracts.js';
 
 const input: TaskInput = {
   taskId: 'task',
@@ -257,4 +263,119 @@ test('model failure, pre-cancel and repeated calls terminate clearly', async () 
   const result = await looping.agent.run(input);
   assert.equal(result.reason, 'repeated_call');
   assert.equal(result.state.round, 3);
+});
+
+test('manual previews keep trusted call identities and close failed or unexecuted sources', async () => {
+  const calls = [
+    { callId: 'bad', name: 'save_step', arguments: { content: 'Rejected', invalid: true } },
+    { callId: 'saved', name: 'save_step', arguments: { content: 'Accepted' } },
+    { callId: 'skipped', name: 'save_step', arguments: { content: 'Never executed' } },
+  ];
+  const previews: { source: ReplySource; text: string }[] = [];
+  const bound: ReplySource[] = [];
+  const discarded: ReplySource[] = [];
+  const identities: unknown[] = [];
+  const late: { callback?: (fragment: ToolCallDelta) => void } = {};
+  const events: AgentEvent[] = [];
+  const agent = createAgent({
+    tools: createToolRegistry([
+      {
+        description: {
+          name: 'save_step',
+          description: 'save a body',
+          parameters: { type: 'object' },
+          kind: 'write',
+        },
+        actions: ['start'],
+        validate(value) {
+          const callArguments = value as { content: string; invalid?: boolean };
+          if (callArguments.invalid) {
+            throw new Error('Reject this complete tool input');
+          }
+          return { content: callArguments.content };
+        },
+        execute(_value, context) {
+          identities.push({
+            callId: context.callId,
+            runtimeTaskId: context.runtimeTaskId,
+            round: context.round,
+            toolIndex: context.toolIndex,
+          });
+          return { status: 'success', data: { id: 'step' } };
+        },
+      },
+    ]),
+    async model(_context, _signal, onDelta, onToolCallDelta) {
+      onDelta?.('internal execution note');
+      if (onToolCallDelta) {
+        late.callback = onToolCallDelta;
+      }
+      for (const [index, call] of calls.entries()) {
+        onToolCallDelta?.({
+          index,
+          id: call.callId,
+          nameDelta: call.name,
+          argumentsDelta: JSON.stringify(call.arguments),
+        });
+        assert.equal(identities.length, 0);
+      }
+      return { kind: 'tools', calls };
+    },
+    reply: {
+      externalTaskId: 'external',
+      observer: {
+        preview: (source, text) => previews.push({ source, text }),
+        bound: (source) => bound.push(source),
+        discard: (source) => discarded.push(source),
+      },
+    },
+    events: (event) => events.push(event),
+    afterToolReason: () => 'completed',
+  });
+  const result = await agent.run(input);
+  assert.equal(result.reason, 'completed');
+  assert.deepEqual(identities, [
+    { callId: 'saved', runtimeTaskId: 'task', round: 1, toolIndex: 1 },
+  ]);
+  assert.deepEqual(
+    bound.map((source) => source.callId),
+    ['bad', 'saved', 'skipped'],
+  );
+  assert.deepEqual(
+    discarded.map((source) => source.toolIndex),
+    [0, 2],
+  );
+  assert.ok(previews.some((preview) => preview.text === 'Accepted'));
+  assert.ok(previews.every((preview) => !preview.text.includes('internal execution note')));
+  assert.ok(events.some((event) => event.type === 'model_delta'));
+  const previewCount = previews.length;
+  late.callback?.({ index: 3, nameDelta: 'save_step', argumentsDelta: '{"content":"Late"}' });
+  assert.equal(previews.length, previewCount);
+});
+
+test('model arguments cannot forge any trusted generation identity', async () => {
+  let executions = 0;
+  const registry = createToolRegistry([
+    {
+      ...createDemoTool(),
+      execute() {
+        executions += 1;
+        return { status: 'success', data: null };
+      },
+    },
+  ]);
+  for (const field of ['callId', 'round', 'runtimeTaskId', 'toolIndex', 'sourceId', 'draftId']) {
+    const observation = await registry.execute(
+      { ...lookup(field), arguments: { topic: 'agent', [field]: 'forged' } },
+      {
+        scope: input.scope,
+        round: 1,
+        operationId: 'trusted',
+        signal: new AbortController().signal,
+      },
+    );
+    assert.equal(observation.validation, 'rejected');
+    assert.equal(observation.result.status, 'invalid_input');
+  }
+  assert.equal(executions, 0);
 });

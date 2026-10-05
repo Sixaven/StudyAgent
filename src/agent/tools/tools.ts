@@ -16,6 +16,10 @@ export interface ToolExecutionContext {
   readonly scope: TaskScope;
   readonly operationId: string;
   readonly signal: AbortSignal;
+  readonly callId: string;
+  readonly round: number;
+  readonly runtimeTaskId?: string;
+  readonly toolIndex?: number;
 }
 export interface ToolDefinition {
   readonly description: ToolDescription;
@@ -34,6 +38,8 @@ export interface ToolInvocation {
   readonly operationId: string;
   readonly signal: AbortSignal;
   readonly timeoutMs?: number;
+  readonly runtimeTaskId?: string;
+  readonly toolIndex?: number;
 }
 const reservedKeys = [
   'userId',
@@ -43,6 +49,12 @@ const reservedKeys = [
   'taskId',
   'operationId',
   'answer',
+  'callId',
+  'round',
+  'runtimeTaskId',
+  'toolIndex',
+  'sourceId',
+  'draftId',
 ];
 
 export function createToolRegistry(definitions: readonly ToolDefinition[]) {
@@ -162,6 +174,12 @@ export function createToolRegistry(definitions: readonly ToolDefinition[]) {
         scope: freezeData(structuredClone(invocation.scope)),
         operationId: invocation.operationId,
         signal: controller.signal,
+        callId: call.callId,
+        round: invocation.round,
+        ...(invocation.runtimeTaskId !== undefined
+          ? { runtimeTaskId: invocation.runtimeTaskId }
+          : {}),
+        ...(invocation.toolIndex !== undefined ? { toolIndex: invocation.toolIndex } : {}),
       });
       // A synchronous transaction has already completed. Never report it as rolled back.
       if (!(result instanceof Promise)) {

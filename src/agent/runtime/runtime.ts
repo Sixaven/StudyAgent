@@ -20,8 +20,11 @@ import { ContextOverflow } from './context.js';
 import { withModelCall, modelContextOverflow } from '../context/diagnostics.js';
 import type { ContextOptions } from '../context/budget.js';
 import { resolveLimits, repetitionKey, waitForModel, type RuntimeLimits } from './limits.js';
+import type { ReplyStreamingOptions } from '../streaming/contracts.js';
+import { createReplyProjector } from '../streaming/reply-projector.js';
 
 export interface RuntimeDependencies {
+  readonly reply?: ReplyStreamingOptions;
   readonly modelBudget?: ContextOptions;
   readonly onContext?: (context: ContextSnapshot) => void;
   readonly finalReason?: (state: RuntimeTaskState) => TerminationReason;
@@ -82,6 +85,7 @@ export async function runTask(
   const seenCalls = new Set<string>();
   const savedStepIds = new Set<string>();
   const repetitions = new Map<string, number>();
+  const projectors: ReturnType<typeof createReplyProjector>[] = [];
   const descriptions = dependencies.tools.descriptions(trustedInput.scope);
   const deadline = performance.now() + limits.taskTimeoutMs;
   const deadlineController = new AbortController();
@@ -143,6 +147,17 @@ export async function runTask(
         return finish(beforeModel);
       }
       dependencies.onContext?.(modelInput);
+      const projector = dependencies.reply
+        ? createReplyProjector({
+            ...dependencies.reply,
+            runtimeTaskId: trustedInput.taskId,
+            round,
+            allowedTools: descriptions.map((tool) => tool.name),
+          })
+        : undefined;
+      if (projector) {
+        projectors.push(projector);
+      }
       const modelController = new AbortController();
       const modelSignal = AbortSignal.any([taskSignal, modelController.signal]);
       const modelTimer = setTimeout(() => modelController.abort(), limits.modelTimeoutMs);
@@ -159,16 +174,30 @@ export async function runTask(
               },
             },
             () =>
-              dependencies.model(modelInput, modelSignal, (text) => {
-                if (
-                  acceptingDeltas &&
-                  !modelSignal.aborted &&
-                  !stopReason() &&
-                  performance.now() < modelDeadline
-                ) {
-                  emit({ type: 'model_delta', taskId: input.taskId, round, text });
-                }
-              }),
+              dependencies.model(
+                modelInput,
+                modelSignal,
+                (text) => {
+                  if (
+                    acceptingDeltas &&
+                    !modelSignal.aborted &&
+                    !stopReason() &&
+                    performance.now() < modelDeadline
+                  ) {
+                    emit({ type: 'model_delta', taskId: input.taskId, round, text });
+                  }
+                },
+                (fragment) => {
+                  if (
+                    acceptingDeltas &&
+                    !modelSignal.aborted &&
+                    !stopReason() &&
+                    performance.now() < modelDeadline
+                  ) {
+                    projector?.delta(fragment);
+                  }
+                },
+              ),
           ),
           modelSignal,
         );
@@ -199,12 +228,13 @@ export async function runTask(
         return finish('model_protocol_error');
       }
       action = freezeData(structuredClone(action));
+      projector?.complete(action);
       messages.push({ role: 'assistant', action });
       if (action.kind === 'final') {
         return finish(dependencies.finalReason?.(state()) ?? 'completed', action.text);
       }
 
-      for (const call of action.calls) {
+      for (const [toolIndex, call] of action.calls.entries()) {
         const beforeTool = stopReason();
         if (beforeTool) {
           return finish(beforeTool);
@@ -230,12 +260,15 @@ export async function runTask(
         const observation = await dependencies.tools.execute(call, {
           scope: trustedInput.scope,
           round,
+          runtimeTaskId: trustedInput.taskId,
+          toolIndex,
           // Demonstration only; learning writes introduce business operation identity in M3.
           operationId: trustedInput.scope.requestId + ':demo:' + call.callId,
           signal: taskSignal,
           timeoutMs: limits.toolTimeoutMs,
         });
         messages.push({ role: 'tool', observation });
+        projector?.toolResult(call.callId, observation.result.status === 'success');
         emit({ type: 'tool_finished', taskId: trustedInput.taskId, observation });
         if (call.name === 'save_step' && observation.result.status === 'success') {
           const data = observation.result.data;
@@ -281,6 +314,7 @@ export async function runTask(
           }
         }
       }
+      projector?.close();
     }
     return finish('round_limit');
   } catch (error) {
@@ -292,6 +326,9 @@ export async function runTask(
     }
     return finish('runtime_error');
   } finally {
+    for (const projector of projectors) {
+      projector.close();
+    }
     clearTimeout(deadlineTimer);
   }
 }

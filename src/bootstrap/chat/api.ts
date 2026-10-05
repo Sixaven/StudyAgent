@@ -6,7 +6,8 @@ import { ChatQueries } from '../../application/chat/services/queries.js';
 import { SqliteTaskStore } from '../../infrastructure/sqlite/chat-api/task-store.js';
 import { createChatServer } from '../../infrastructure/http/chat/server.js';
 import { ChatAcceptance } from '../../application/chat/services/acceptance.js';
-import { ChatExecution } from '../../application/chat/services/execution.js';
+import { ChatExecution, type ChatRun } from '../../application/chat/services/execution.js';
+import { ReplyStreams } from '../../application/chat/streaming/reply-streams.js';
 import { ChatEvents } from '../../infrastructure/http/chat/events.js';
 import { createChatRunner } from '../../agent/chat/runner.js';
 import { createAgentBusiness } from '../agent/business-adapter.js';
@@ -68,11 +69,16 @@ export async function openChatApi(options: {
   taskTimeoutMs?: number;
   diagnostic?: ContextDiagnosticSink;
   modelName?: string;
+  /** Trusted runner injection for controlled integration and protocol checks. */
+  run?: ChatRun;
 }) {
   if (options.engine && options.model) {
     throw new Error('Specify engine or model, not both');
   }
   const selected = options.engine ?? options.model;
+  if (options.run && selected) {
+    throw new Error('Specify run or model/engine, not both');
+  }
   if (!options.userId.trim()) {
     throw new Error('userId must not be empty');
   }
@@ -87,32 +93,43 @@ export async function openChatApi(options: {
   const system = openBusinessSystem(options.business);
   try {
     const unit = createChatReadUnit(system);
-    const queries = new ChatQueries(unit, options.userId);
     const events = new ChatEvents();
+    const replies = new ReplyStreams((event) => {
+      const task = queries.task(event.taskId).task;
+      if (task.status === 'running') {
+        events.publish({ ...event, taskRevision: task.revision });
+      }
+    });
+    const queries = new ChatQueries(unit, options.userId, replies);
     const recovery = createChatRecovery(createAgentBusiness(system));
-    const execution = selected
-      ? new ChatExecution(
-          unit,
-          queries,
-          createChatRunner(
-            {
-              learning: createAgentBusiness(system),
-              messages: system.learning.chat,
-              writes: system.learning.chatLearning,
-            },
-            selected,
-            {
-              ...(options.modelName ? { modelName: options.modelName } : {}),
-              ...(options.context ? { context: options.context } : {}),
-              ...(options.modelTimeoutMs ? { modelTimeoutMs: options.modelTimeoutMs } : {}),
-            },
-          ),
-          events.publish,
-          options.taskTimeoutMs,
-          recovery,
-          options.diagnostic,
-        )
-      : null;
+    let execution: ChatExecution | null = null;
+    if (options.run || selected) {
+      const run =
+        options.run ??
+        createChatRunner(
+          {
+            learning: createAgentBusiness(system),
+            messages: system.learning.chat,
+            writes: system.learning.chatLearning,
+          },
+          selected!,
+          {
+            ...(options.modelName ? { modelName: options.modelName } : {}),
+            ...(options.context ? { context: options.context } : {}),
+            ...(options.modelTimeoutMs ? { modelTimeoutMs: options.modelTimeoutMs } : {}),
+          },
+        );
+      execution = new ChatExecution(
+        unit,
+        queries,
+        run,
+        events.publish,
+        options.taskTimeoutMs,
+        recovery,
+        options.diagnostic,
+        replies,
+      );
+    }
     const acceptance = new ChatAcceptance(
       unit,
       queries,
@@ -124,7 +141,7 @@ export async function openChatApi(options: {
     const pendingTaskId = lifecycle.reconcile();
     const server = createChatServer(
       queries,
-      selected ? { acceptance, events, lifecycle } : undefined,
+      execution ? { acceptance, events, lifecycle } : undefined,
     );
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
@@ -143,6 +160,7 @@ export async function openChatApi(options: {
             const httpClosed = new Promise<void>((resolve) => server.close(() => resolve()));
             try {
               await execution?.close();
+              replies.close();
               events.close();
               server.closeAllConnections();
               await httpClosed;

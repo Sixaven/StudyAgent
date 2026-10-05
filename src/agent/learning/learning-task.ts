@@ -10,6 +10,7 @@ import { createManualEngine } from '../engines/manual.js';
 import type { RuntimeLimits } from '../runtime/limits.js';
 import { learningPrompt } from './prompts.js';
 import { learningFragments, projectLearningContext } from '../context/projection.js';
+import type { LearningWriteObserver, ReplyStreamingOptions } from '../streaming/contracts.js';
 
 export type LearningAction =
   | {
@@ -58,6 +59,8 @@ export function createLearningRunner(
     onSnapshot?: (snapshot: LearningSnapshot) => void;
     context?: ContextOptions;
     limits?: Partial<RuntimeLimits>;
+    reply?: ReplyStreamingOptions;
+    writes?: LearningWriteObserver;
   },
 ) {
   const engine = options.engine ?? createManualEngine(options.model);
@@ -188,7 +191,7 @@ export function createLearningRunner(
         requestId: input.requestId,
         action: input.action as TaskAction,
       };
-      const tools = createLearningTools(business, scope, submission);
+      const tools = createLearningTools(business, scope, submission, options.writes);
       const context = createContextBuilder({
         ...options.context,
         system: learningPrompt(scope.action),
@@ -218,6 +221,7 @@ export function createLearningRunner(
             ),
           onContext: tools.observeContext,
           ...(options.events ? { events: options.events } : {}),
+          ...(options.reply ? { reply: options.reply } : {}),
           ...(options.limits ? { limits: options.limits } : {}),
           refreshFacts: () => snapshotFacts(tools.refresh()),
           finalReason: () => tools.finalReason(),

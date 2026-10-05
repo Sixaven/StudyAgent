@@ -1,5 +1,9 @@
 import type { ChatMessage, MessagePage } from '../../../business/learning/index.js';
-import { ChatApiError, type PublicError } from '../../../application/chat/contracts.js';
+import {
+  ChatApiError,
+  isActiveStatus,
+  type PublicError,
+} from '../../../application/chat/contracts.js';
 import type { TaskView } from '../../../application/chat/ports.js';
 
 export type ApiResponse<T> = { data: T } | { error: PublicError; requestId?: string };
@@ -43,7 +47,10 @@ export function taskDto(view: TaskView | null) {
     reason: task.reason,
     error: task.error,
     savedMessages: view.savedMessages.map(messageDto),
-    previews: [],
+    streamRevision: view.streamRevision ?? 0,
+    previews: isActiveStatus(task.status)
+      ? (view.previews ?? []).map((preview) => ({ ...preview }))
+      : [],
     canRetry: task.canRetry,
   };
 }

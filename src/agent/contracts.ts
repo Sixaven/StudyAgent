@@ -21,6 +21,12 @@ export interface ToolCall {
   readonly name: string;
   readonly arguments: unknown;
 }
+export interface ToolCallDelta {
+  readonly index: number;
+  readonly id?: string;
+  readonly nameDelta?: string;
+  readonly argumentsDelta?: string;
+}
 export type ModelAction =
   | { readonly kind: 'final'; readonly text: string }
   | { readonly kind: 'tools'; readonly calls: readonly ToolCall[] };
@@ -174,6 +180,7 @@ export type Model = (
   context: ContextSnapshot,
   signal: AbortSignal,
   onDelta?: (text: string) => void,
+  onToolCallDelta?: (delta: ToolCallDelta) => void,
 ) => Promise<ModelAction>;
 export type ContextBuilder = (
   state: RuntimeTaskState,

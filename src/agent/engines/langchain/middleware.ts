@@ -16,6 +16,7 @@ import {
   type TaskMessage,
   type TerminationReason,
   type ToolExecutionObservation,
+  type ToolCallDelta,
 } from '../../contracts.js';
 import type { EngineDependencies } from '../contracts.js';
 import { resolveLimits, repetitionKey, waitForModel } from '../../runtime/limits.js';
@@ -25,6 +26,7 @@ import {
   langchainMessages,
   modelAction,
 } from '../../../infrastructure/models/langchain/messages.js';
+import { createReplyProjector } from '../../streaming/reply-projector.js';
 
 export class EngineStop extends Error {
   constructor(readonly reason: TerminationReason) {
@@ -45,7 +47,12 @@ export function createExecution(
   const seen = new Set<string>();
   const saved = new Set<string>();
   const repetitions = new Map<string, number>();
-  const gates = new Map<string, { previous: Promise<void>; release: () => void }>();
+  const gates = new Map<
+    string,
+    { previous: Promise<void>; release: () => void; toolIndex: number }
+  >();
+  const projectors: ReturnType<typeof createReplyProjector>[] = [];
+  let projector: ReturnType<typeof createReplyProjector> | undefined;
   let frameworkMessages: BaseMessage[] = [new HumanMessage(input.text)];
   let facts = input.facts;
   let round = 0;
@@ -160,6 +167,18 @@ export function createExecution(
       check();
       const messages = langchainMessages(context);
       dependencies.onContext?.(context);
+      projector?.close();
+      projector = dependencies.reply
+        ? createReplyProjector({
+            ...dependencies.reply,
+            runtimeTaskId: input.taskId,
+            round,
+            allowedTools: descriptions.map((tool) => tool.name),
+          })
+        : undefined;
+      if (projector) {
+        projectors.push(projector);
+      }
       modelDeadline = performance.now() + limits.modelTimeoutMs;
       const modelTimer = setTimeout(() => stop('model_timeout'), limits.modelTimeoutMs);
       acceptingDeltas = true;
@@ -195,6 +214,7 @@ export function createExecution(
             }
           }
         }
+        projector?.complete(action);
         return response;
       } catch (error) {
         check();
@@ -221,12 +241,12 @@ export function createExecution(
       gates.clear();
       let previous = Promise.resolve();
       if (action.kind === 'tools') {
-        for (const call of action.calls) {
+        for (const [toolIndex, call] of action.calls.entries()) {
           let release!: () => void;
           const completion = new Promise<void>((resolve) => {
             release = resolve;
           });
-          gates.set(call.callId, { previous, release });
+          gates.set(call.callId, { previous, release, toolIndex });
           previous = completion;
           seen.add(call.callId);
         }
@@ -262,11 +282,14 @@ export function createExecution(
         const observation = await dependencies.tools.execute(call, {
           scope: input.scope,
           round,
+          runtimeTaskId: input.taskId,
+          toolIndex: gate.toolIndex,
           operationId: input.scope.requestId + ':demo:' + id,
           signal,
           timeoutMs: limits.toolTimeoutMs,
         });
         observations.set(id, observation);
+        projector?.toolResult(id, observation.result.status === 'success');
         emit({ type: 'tool_finished', taskId: input.taskId, observation });
         if (call.name === 'save_step' && observation.result.status === 'success') {
           const data = observation.result.data;
@@ -326,8 +349,21 @@ export function createExecution(
         emit({ type: 'model_delta', taskId: input.taskId, round, text });
       }
     },
+    toolDelta(fragment: ToolCallDelta) {
+      if (
+        acceptingDeltas &&
+        !signal.aborted &&
+        performance.now() < modelDeadline &&
+        performance.now() < taskDeadline
+      ) {
+        projector?.delta(fragment);
+      }
+    },
     close() {
       acceptingDeltas = false;
+      for (const current of projectors) {
+        current.close();
+      }
       clearTimeout(timer);
       controller.abort();
     },

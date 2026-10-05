@@ -13,6 +13,12 @@ import { createLearningFake } from '../../../scripts/support/agent/learning-fake
 import { createLearningScript } from '../../../fixtures/agent/scenarios.js';
 import type { TaskInput, ModelAction, Model } from '../../../src/agent/contracts.js';
 import { createScriptEngine } from '../../../fixtures/agent/langchain/script.js';
+import { BaseChatModel, type BindToolsInput } from '@langchain/core/language_models/chat_models';
+import { AIMessage, AIMessageChunk, type BaseMessage } from '@langchain/core/messages';
+import { ChatGenerationChunk, type ChatResult } from '@langchain/core/outputs';
+import type { CallbackManagerForLLMRun } from '@langchain/core/callbacks/manager';
+import { createLangChainEngine } from '../../../src/agent/engines/langchain/engine.js';
+import type { ReplySource } from '../../../src/agent/streaming/contracts.js';
 
 for (const name of ['manual', 'langchain'] as const) {
   test(`${name}: cancellation during delivery decision takes priority over success`, async () => {
@@ -215,4 +221,113 @@ test('manual injection still saves learning work and repeated answer does not ca
   assert.equal(result.snapshot?.session.status, 'completed');
   assert.equal((await runner.run({ ...answer, requestId: 'replay' })).status, 'display');
   assert.equal(executions, 2);
+});
+
+test('LangChain reads empty-token tool chunks, preserves gates and isolates preview failures', async () => {
+  const calls = [
+    { id: 'bad', name: 'save_step', args: { content: 'Rejected', invalid: true } },
+    { id: 'saved', name: 'save_step', args: { content: 'Accepted' } },
+    { id: 'skipped', name: 'save_step', args: { content: 'Never executed' } },
+  ];
+  class CallbackModel extends BaseChatModel {
+    attempts = 0;
+
+    constructor() {
+      super({ maxRetries: 0, cache: false });
+    }
+
+    _llmType(): string {
+      return 'empty-token-callback-fixture';
+    }
+
+    bindTools(_tools: BindToolsInput[]) {
+      return this;
+    }
+
+    async _generate(
+      _messages: BaseMessage[],
+      _options: this['ParsedCallOptions'],
+      manager?: CallbackManagerForLLMRun,
+    ): Promise<ChatResult> {
+      this.attempts += 1;
+      await manager?.handleLLMNewToken('internal execution note');
+      for (const [index, call] of calls.entries()) {
+        const chunk = new ChatGenerationChunk({
+          text: '',
+          message: new AIMessageChunk({
+            content: '',
+            tool_call_chunks: [
+              { index, id: call.id, name: call.name, args: JSON.stringify(call.args) },
+            ],
+          }),
+        });
+        await manager?.handleLLMNewToken('', undefined, undefined, undefined, undefined, { chunk });
+        assert.equal(identities.length, 0);
+      }
+      const message = new AIMessage({ content: 'internal execution note', tool_calls: calls });
+      return { generations: [{ text: message.text, message }] };
+    }
+  }
+  const model = new CallbackModel();
+  const previews: { source: ReplySource; text: string }[] = [];
+  const bound: ReplySource[] = [];
+  const discarded: ReplySource[] = [];
+  const identities: unknown[] = [];
+  const result = await createLangChainEngine(model).run(input, {
+    tools: createToolRegistry([
+      {
+        description: {
+          name: 'save_step',
+          description: 'save a body',
+          parameters: { type: 'object' },
+          kind: 'write',
+        },
+        actions: ['start'],
+        validate(value) {
+          const callArguments = value as { content: string; invalid?: boolean };
+          if (callArguments.invalid) {
+            throw new Error('Reject this complete tool input');
+          }
+          return { content: callArguments.content };
+        },
+        execute(_value, context) {
+          identities.push({
+            callId: context.callId,
+            runtimeTaskId: context.runtimeTaskId,
+            round: context.round,
+            toolIndex: context.toolIndex,
+          });
+          return { status: 'success', data: { id: 'step' } };
+        },
+      },
+    ]),
+    buildContext: createContextBuilder(),
+    reply: {
+      externalTaskId: 'external',
+      observer: {
+        preview: (source, text) => previews.push({ source, text }),
+        bound(source) {
+          bound.push(source);
+          throw new Error('Preview observer unavailable');
+        },
+        discard: (source) => discarded.push(source),
+      },
+    },
+    afterToolReason: () => 'completed',
+  });
+  assert.equal(result.reason, 'completed');
+  assert.equal(model.attempts, 1);
+  assert.deepEqual(identities, [
+    { callId: 'saved', runtimeTaskId: 'task', round: 1, toolIndex: 1 },
+  ]);
+  assert.deepEqual(
+    bound.map((source) => source.callId),
+    ['bad', 'saved', 'skipped'],
+  );
+  assert.deepEqual(
+    discarded.map((source) => source.toolIndex),
+    [0, 2],
+  );
+  assert.ok(previews.some((preview) => preview.text === 'Accepted'));
+  assert.ok(previews.every((preview) => !preview.text.includes('internal execution note')));
 });

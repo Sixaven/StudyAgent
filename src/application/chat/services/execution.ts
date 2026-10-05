@@ -13,6 +13,8 @@ import type { ChatObserver, ChatReadUnit } from '../ports.js';
 import type { ChatQueries } from './queries.js';
 import type { ChatRecovery } from './lifecycle.js';
 import type { MessagePage } from '../../../business/learning/index.js';
+import type { ReplyStreams } from '../streaming/reply-streams.js';
+import type { ReplyPreviewInput, ReplyDiscardReason } from '../streaming/contracts.js';
 
 /** Bounded persisted input, read before the current user message. */
 export interface ChatTurnContext {
@@ -26,7 +28,10 @@ export interface ExecutionHooks {
   session(sessionId: string): void;
   runtime(taskId: string): void;
   progress(phase: 'processing' | 'searching' | 'saving'): void;
-  saved(): void;
+  /** Trusted source-to-message association, supplied only after the business write committed. */
+  saved(reply?: { sourceId: string; messageId: string }): void;
+  preview?(input: ReplyPreviewInput): string | null;
+  discardPreview?(sourceId: string, reason: ReplyDiscardReason): void;
 }
 export interface ChatRunResult {
   outcome: TaskOutcome;
@@ -55,6 +60,7 @@ export class ChatExecution {
     private readonly timeoutMs = 180_000,
     private readonly recovery?: ChatRecovery,
     private readonly diagnostic?: ContextDiagnosticSink,
+    private readonly replies?: ReplyStreams,
   ) {}
 
   get writable(): boolean {
@@ -63,6 +69,7 @@ export class ChatExecution {
 
   dispatch = (task: ExternalTask, text: string, sessionId: string | null): void => {
     const controller = new AbortController();
+    this.replies?.start(task.taskId);
     // The microtask starts only after acceptance committed and reserved this slot.
     const done = Promise.resolve().then(() => this.execute(task, text, sessionId, controller));
     this.active = { taskId: task.taskId, controller, done };
@@ -73,6 +80,7 @@ export class ChatExecution {
 
   stop(taskId: string): void {
     if (this.active?.taskId === taskId) {
+      this.replies?.freeze(taskId);
       this.active.controller.abort('user_stop');
     }
   }
@@ -91,6 +99,8 @@ export class ChatExecution {
     sessionId: string | null,
     controller: AbortController,
   ) {
+    const freeze = () => this.replies?.freeze(initial.taskId);
+    controller.signal.addEventListener('abort', freeze, { once: true });
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     const scope = initial;
     const update = (patch: Partial<ExternalTask>) =>
@@ -101,7 +111,7 @@ export class ChatExecution {
           task.revision,
         );
       });
-    const saved = () => {
+    const saved: ExecutionHooks['saved'] = (reply) => {
       const view = this.unit.run((work) => {
         const task = work.tasks.getTask(scope, initial.taskId)!;
         const messages = work.getArtifacts(scope, initial.taskId).messages;
@@ -116,14 +126,31 @@ export class ChatExecution {
           },
           task.revision,
         );
-        return { task: next, fresh };
+        return { task: next, fresh, messages };
       });
+      let committedDraftId: string | null = null;
+      if (reply) {
+        const committed = view.messages.find(
+          (message) => message.id === reply.messageId && message.role === 'assistant',
+        );
+        if (!committed) {
+          throw new Error('A reply preview must commit to a saved assistant artifact');
+        }
+        committedDraftId =
+          this.replies?.commit(initial.taskId, reply.sourceId).committedDraftId ?? null;
+        if (!view.fresh.some((message) => message.id === committed.id)) {
+          view.fresh.push(committed);
+        }
+      }
+      const streamRevision = this.replies?.snapshot(initial.taskId).streamRevision ?? 0;
       for (const message of view.fresh) {
         this.publish({
           type: 'message_saved',
           taskId: initial.taskId,
           message,
           taskRevision: view.task.revision,
+          streamRevision,
+          committedDraftId: message.id === reply?.messageId ? committedDraftId : null,
         });
       }
     };
@@ -160,6 +187,18 @@ export class ChatExecution {
       },
       progress: (phase) => this.publish({ type: 'task_progress', taskId: initial.taskId, phase }),
       saved,
+      preview: (input) => {
+        if (controller.signal.aborted) {
+          return null;
+        }
+        return this.replies?.update(initial.taskId, input) ?? null;
+      },
+      discardPreview: (sourceId, reason) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        this.replies?.discard(initial.taskId, sourceId, reason);
+      },
     };
     let result: ChatRunResult | undefined;
     let failure = false;
@@ -252,6 +291,8 @@ export class ChatExecution {
           canRetry: safe && !nonRetryable,
         });
       } finally {
+        controller.signal.removeEventListener('abort', freeze);
+        this.replies?.finish(initial.taskId);
         this.active = null;
       }
     }
@@ -264,6 +305,9 @@ export class ChatExecution {
   async close(): Promise<void> {
     this.closing = true;
     const active = this.active;
+    if (active) {
+      this.replies?.freeze(active.taskId);
+    }
     active?.controller.abort();
     await active?.done.catch(() => {});
   }

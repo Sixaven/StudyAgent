@@ -14,6 +14,7 @@ import type { ContextBudgetReport } from '../../contracts.js';
 import type { TopicPage } from '../../../business/learning/ports/topic-store.js';
 import type { RoutingContext } from '../contracts.js';
 import { buildRoutingContext, chatModelContext } from './context.js';
+import { observeSafely } from '../../streaming/contracts.js';
 
 /** Reserve a small bounded portion of routing input for catalog data, not instructions. */
 export function routingTopics(page: TopicPage, inputBudget: BudgetInput) {
@@ -47,6 +48,7 @@ export async function callChatModel(
     overflow: boolean,
     request?: ModelRequestDiagnostic,
   ) => void,
+  onDelta?: (text: string) => void,
 ) {
   const accounting = contextBudget(inputBudget);
   const estimatedInput = accounting.cost(context);
@@ -67,6 +69,8 @@ export async function callChatModel(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const combined = AbortSignal.any([signal, controller.signal]);
+  const deadline = performance.now() + timeoutMs;
+  let acceptingDeltas = true;
   try {
     combined.throwIfAborted();
     const result = await waitForModel(
@@ -76,15 +80,29 @@ export async function callChatModel(
           diagnostic: (request) =>
             diagnostic?.(request.budget, request.outcome === 'overflow', request),
         },
-        () => model(context, combined),
+        () =>
+          model(
+            context,
+            combined,
+            onDelta
+              ? (text) => {
+                  if (acceptingDeltas && !combined.aborted && performance.now() < deadline) {
+                    observeSafely(() => onDelta(text));
+                  }
+                }
+              : undefined,
+          ),
       ),
       combined,
     );
     combined.throwIfAborted();
+    if (performance.now() >= deadline) {
+      throw new ChatExecutionError('model_timeout');
+    }
     return result;
   } catch (error) {
     signal.throwIfAborted();
-    if (controller.signal.aborted) {
+    if (controller.signal.aborted || performance.now() >= deadline) {
       throw new ChatExecutionError('model_timeout');
     }
     if (modelContextOverflow(error)) {
@@ -95,6 +113,7 @@ export async function callChatModel(
     }
     throw new ChatExecutionError('model_error');
   } finally {
+    acceptingDeltas = false;
     clearTimeout(timer);
   }
 }

@@ -12,6 +12,7 @@ import type {
   RequestRecord,
 } from './contracts.js';
 import type { MessageInput } from '../../business/learning/services/chat/message-service.js';
+import type { ReplyDiscardReason, ReplyPreview } from './streaming/contracts.js';
 
 export interface ChatWriteWork extends ChatReadWork {
   appendUser(input: MessageInput): ChatMessage;
@@ -28,7 +29,29 @@ export interface ChatWriteUnit extends ChatReadUnit {
 
 export type ChatObservation =
   | { type: 'task_progress'; taskId: string; phase: import('./contracts.js').ProgressPhase }
-  | { type: 'message_saved'; taskId: string; message: ChatMessage; taskRevision: number }
+  | {
+      type: 'reply_preview';
+      taskId: string;
+      taskRevision: number;
+      streamRevision: number;
+      preview: ReplyPreview;
+    }
+  | {
+      type: 'reply_discarded';
+      taskId: string;
+      taskRevision: number;
+      streamRevision: number;
+      draftId: string;
+      reason: ReplyDiscardReason;
+    }
+  | {
+      type: 'message_saved';
+      taskId: string;
+      message: ChatMessage;
+      taskRevision: number;
+      streamRevision?: number;
+      committedDraftId?: string | null;
+    }
   | { type: 'task_finished'; taskId: string; view: TaskView };
 
 export type ChatObserver = (event: ChatObservation) => void;
@@ -66,6 +89,8 @@ export interface ChatReadUnit {
 export interface TaskView {
   task: ExternalTask;
   savedMessages: readonly ChatMessage[];
+  streamRevision?: number;
+  previews?: readonly ReplyPreview[];
 }
 
 export interface ChatView {
