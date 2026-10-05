@@ -55,3 +55,11 @@
 - `git diff --check`：通过。
 
 验收使用脚本模型、隔离 SQLite、HTTP/SSE 和真实子进程中断；模型请求检查使用受控传输替身，未调用付费模型。未执行 HarmonyOS 设备或真实模型教学质量验收。M1–M5 的实现分别提交，原有资料验收脚本中的用户诊断改动保留在工作区。
+
+## 前端联调回归：可用执行记录的 null 原因
+
+2026-10-06，前端发现 latest 返回 available + no_task 的无效组合。
+先为 manual/langchain 的真实脚本 HTTP 场景增加组合断言：无任务必须 unavailable + no_task；完成任务后 latest、指定任务及事件页必须 available + null。
+修复前两种执行器均失败，实际 no_task，预期 null（ERR_ASSERTION），其余 7 项通过。
+原因是空值合并把缓存中的合法 null 替换成 no_task；改为根据缓存是否存在选择原因，保留未记录与缓存过期语义。
+修复后完整调试与重置检查 30/30 通过，构建及本次文件格式检查通过；未执行 UI 设备验收。

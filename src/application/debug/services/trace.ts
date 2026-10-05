@@ -53,14 +53,20 @@ export class DebugTraceService {
     const cache = task
       ? this.store.read({ userId: this.userId, chatId: latest.chatId, taskId: task.taskId })
       : null;
+    let traceUnavailableReason: DebugTaskRead['traceUnavailableReason'] = 'no_task';
+    if (task && !this.recording) {
+      traceUnavailableReason = 'not_recorded';
+    } else if (cache) {
+      // A null reason is valid when the trace is available.
+      traceUnavailableReason = cache.traceUnavailableReason;
+    }
     return {
       chatId: latest.chatId,
       task: task ? debugTaskDto(task) : null,
       serverInstanceId: this.serverInstanceId,
       checkedAt: new Date().toISOString(),
       traceAvailability: cache?.traceAvailability ?? 'unavailable',
-      traceUnavailableReason:
-        task && !this.recording ? 'not_recorded' : (cache?.traceUnavailableReason ?? 'no_task'),
+      traceUnavailableReason,
       firstAvailableEventId: cache?.firstAvailableEventId ?? null,
       droppedEventCount: cache?.droppedEventCount ?? 0,
       truncated: cache?.truncated ?? false,

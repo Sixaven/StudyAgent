@@ -181,17 +181,25 @@ for (const engine of ['manual', 'langchain'] as const) {
       assert.equal(empty.status, 200);
       const initial = (await empty.json()) as any;
       assert.equal(initial.data.task, null);
+      assert.equal(initial.data.traceAvailability, 'unavailable');
       assert.equal(initial.data.traceUnavailableReason, 'no_task');
       const accepted = await f.post('学习 Agent');
       await f.finished(accepted.data.task.taskId);
+      const latest = (await fetch(f.base + '/debug/tasks/latest').then((r) => r.json())) as any;
+      assert.equal(latest.data.task.taskId, accepted.data.task.taskId);
+      assert.equal(latest.data.traceAvailability, 'available');
+      assert.equal(latest.data.traceUnavailableReason, null);
       const url = f.base + '/debug/tasks/' + accepted.data.task.taskId;
       const { data } = (await fetch(url).then((r) => r.json())) as any;
       assert.equal(data.task.taskId, accepted.data.task.taskId);
       assert.equal(data.task.status, 'completed');
       assert.equal(data.traceAvailability, 'available');
+      assert.equal(data.traceUnavailableReason, null);
       assert.ok(data.modelCalls.some((c: any) => c.stage === 'route'));
       assert.ok(data.modelCalls.some((c: any) => c.stage === 'learning'));
       const page = (await fetch(url + '/events?limit=100').then((r) => r.json())) as any;
+      assert.equal(page.data.traceAvailability, 'available');
+      assert.equal(page.data.traceUnavailableReason, null);
       assert.ok(page.data.events.some((e: any) => e.kind === 'tool_finished' && e.tool));
       assert.ok(page.data.events.some((e: any) => e.kind === 'task_finished'));
       assert.deepEqual(
