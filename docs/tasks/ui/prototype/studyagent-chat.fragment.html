@@ -1,0 +1,203 @@
+<style>
+#study-chat-proto { --sa-bg:light-dark(#fafbf9,#181d1b); --sa-paper:light-dark(#ffffff,#222925); --sa-ink:light-dark(#243b32,#e5eee8); --sa-muted:light-dark(#66776e,#a6b7ac); --sa-line:light-dark(#e3e9e3,#354139); --sa-soft:light-dark(#edf3ee,#2d3b32); --sa-accent:light-dark(#286448,#9bceb1); --sa-on:light-dark(#ffffff,#173323); --sa-warn:light-dark(#825b24,#ebc58f); --sa-warnbg:light-dark(#fbf4e9,#3d3324); font-family:Inter,"HarmonyOS Sans SC","Microsoft YaHei",sans-serif; color:var(--sa-ink); max-width:470px; margin:0 auto; font-size:15px; line-height:1.65; }
+#study-chat-proto * { box-sizing:border-box; }
+#study-chat-proto button,#study-chat-proto textarea,#study-chat-proto select { font:inherit; }
+#study-chat-proto button { cursor:pointer; -webkit-tap-highlight-color:transparent; }
+#study-chat-proto button:disabled { cursor:default; opacity:.48; }
+#study-chat-proto .sa-review { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 12px; font-size:12px; color:var(--sa-muted); }
+#study-chat-proto .sa-review label { display:flex; align-items:center; gap:8px; }
+#study-chat-proto select { background:var(--sa-paper); color:var(--sa-ink); border:1px solid var(--sa-line); border-radius:9px; padding:7px 9px; font-size:12px; max-width:160px; }
+#study-chat-proto .sa-phone { position:relative; background:var(--sa-bg); border:1px solid var(--sa-line); border-radius:28px; overflow:hidden; box-shadow:0 14px 45px light-dark(#253c3210,#00000025); }
+#study-chat-proto .sa-system { display:flex; justify-content:space-between; padding:13px 23px 6px; font-size:12px; font-weight:500; background:var(--sa-paper); }
+#study-chat-proto .sa-system-right { display:flex; gap:6px; align-items:center; }
+#study-chat-proto .sa-system-right svg { width:14px; height:14px; }
+#study-chat-proto .sa-header { padding:9px 21px 16px; display:flex; align-items:center; gap:11px; background:var(--sa-paper); border-bottom:1px solid var(--sa-line); }
+#study-chat-proto .sa-logo { height:38px; width:38px; background:var(--sa-accent); color:var(--sa-on); border-radius:13px; display:grid; place-items:center; }
+#study-chat-proto .sa-logo svg { width:21px; height:21px; }
+#study-chat-proto .sa-brand { font-size:18px; letter-spacing:-.5px; font-weight:500; line-height:1.35; }
+#study-chat-proto .sa-sub { font-size:11px; color:var(--sa-muted); }
+#study-chat-proto .sa-header-tag { margin-left:auto; font-size:11px; background:var(--sa-soft); color:var(--sa-accent); padding:4px 10px; border-radius:20px; white-space:nowrap; }
+#study-chat-proto .sa-thread-wrap { position:relative; }
+#study-chat-proto .sa-thread { height:466px; overflow-y:auto; overscroll-behavior:contain; padding:18px 21px 20px; scrollbar-width:thin; scrollbar-color:var(--sa-line) transparent; }
+#study-chat-proto .sa-date { font-size:11px; text-align:center; color:var(--sa-muted); margin-bottom:19px; letter-spacing:.4px; }
+#study-chat-proto .sa-history { display:block; color:var(--sa-muted); border:0; background:transparent; font-size:12px; padding:4px 14px 15px; margin:0 auto; }
+#study-chat-proto .sa-user { margin:0 0 24px auto; width:fit-content; max-width:88%; background:var(--sa-soft); border-radius:19px 19px 5px 19px; padding:12px 16px; white-space:pre-wrap; overflow-wrap:anywhere; }
+#study-chat-proto .sa-agent { margin:0 0 23px; }
+#study-chat-proto .sa-eyebrow { display:flex; align-items:center; gap:7px; font-size:11px; letter-spacing:.5px; color:var(--sa-accent); font-weight:500; margin-bottom:10px; }
+#study-chat-proto .sa-eyebrow svg { width:14px; height:14px; }
+#study-chat-proto .sa-agent h3 { font:500 19px/1.45 Inter,"Microsoft YaHei",sans-serif; letter-spacing:-.4px; color:var(--sa-ink); margin:0 0 11px; }
+#study-chat-proto .sa-agent p { margin:0 0 12px; overflow-wrap:anywhere; }
+#study-chat-proto .sa-agent strong { font-weight:500; color:var(--sa-accent); }
+#study-chat-proto .sa-agent ol { padding-left:21px; margin:11px 0 15px; }
+#study-chat-proto .sa-agent li { padding-left:3px; margin:6px 0; }
+#study-chat-proto .sa-code { border:1px solid var(--sa-line); border-radius:12px; background:var(--sa-paper); margin:15px 0; overflow:hidden; }
+#study-chat-proto .sa-code-top { padding:7px 12px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--sa-line); font-size:11px; color:var(--sa-muted); }
+#study-chat-proto .sa-code-top button { border:0; background:transparent; color:var(--sa-muted); padding:3px 5px; font-size:11px; }
+#study-chat-proto pre { margin:0; padding:13px; overflow-x:auto; line-height:1.8; font-size:12px; color:var(--sa-ink); font-family:Consolas,monospace; }
+#study-chat-proto .sa-source { display:inline-flex; gap:6px; align-items:center; border:1px solid var(--sa-line); background:var(--sa-paper); color:var(--sa-muted); font-size:11px; border-radius:20px; padding:7px 10px; }
+#study-chat-proto .sa-source svg { width:13px; height:13px; }
+#study-chat-proto .sa-question { border-left:2px solid var(--sa-accent); padding:2px 0 2px 14px; margin:18px 0 10px; }
+#study-chat-proto .sa-question p { margin:4px 0; }
+#study-chat-proto .sa-question small { color:var(--sa-muted); font-size:11px; }
+#study-chat-proto .sa-jump { position:absolute; bottom:12px; left:50%; transform:translateX(-50%); border:1px solid var(--sa-line); background:var(--sa-paper); color:var(--sa-accent); border-radius:24px; padding:7px 13px; box-shadow:0 3px 12px #0000000b; font-size:12px; white-space:nowrap; }
+#study-chat-proto [hidden] { display:none !important; }
+#study-chat-proto .sa-status { margin:0 0 18px; padding:12px 14px; border-radius:13px; background:var(--sa-soft); font-size:13px; color:var(--sa-muted); }
+#study-chat-proto .sa-status.sa-warning { background:var(--sa-warnbg); color:var(--sa-warn); }
+#study-chat-proto .sa-status-line { display:flex; gap:8px; align-items:center; }
+#study-chat-proto .sa-status-line svg { width:16px; height:16px; flex-shrink:0; }
+#study-chat-proto .sa-status small { display:block; font-size:11px; margin:4px 0 0 24px; }
+#study-chat-proto .sa-status button { margin:9px 0 0 24px; border:1px solid currentColor; border-radius:18px; background:transparent; color:inherit; padding:5px 12px; font-size:12px; }
+#study-chat-proto .sa-composer { border-top:1px solid var(--sa-line); padding:13px 16px 7px; background:var(--sa-paper); }
+#study-chat-proto .sa-input-box { background:var(--sa-bg); border:1px solid var(--sa-line); border-radius:19px; padding:11px 12px 9px; }
+#study-chat-proto textarea { border:0; resize:none; background:transparent; color:var(--sa-ink); width:100%; height:51px; display:block; padding:0 2px; font-size:14px; line-height:1.7; }
+#study-chat-proto textarea::placeholder { color:var(--sa-muted); }
+#study-chat-proto .sa-input-bottom { display:flex; justify-content:space-between; align-items:center; gap:8px; padding-top:8px; }
+#study-chat-proto .sa-input-hint { color:var(--sa-muted); font-size:10px; }
+#study-chat-proto .sa-primary { border:0; background:var(--sa-accent); color:var(--sa-on); padding:7px 13px; min-height:34px; border-radius:13px; display:flex; align-items:center; justify-content:center; gap:5px; font-size:12px; }
+#study-chat-proto .sa-primary svg { width:15px; height:15px; }
+#study-chat-proto .sa-home { height:4px; width:100px; background:var(--sa-ink); opacity:.65; border-radius:10px; margin:15px auto 1px; }
+#study-chat-proto .sa-veil { position:absolute; inset:0; z-index:5; background:#101c2859; display:flex; align-items:flex-end; }
+#study-chat-proto .sa-sheet { background:var(--sa-paper); border-radius:24px 24px 0 0; width:100%; padding:10px 23px 27px; max-height:90%; overflow:auto; }
+#study-chat-proto .sa-handle { height:4px; width:35px; border-radius:4px; background:var(--sa-line); margin:0 auto 18px; }
+#study-chat-proto .sa-sheet-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:17px; }
+#study-chat-proto .sa-sheet h3 { font-size:19px; font-weight:500; margin:0; }
+#study-chat-proto .sa-close { background:var(--sa-soft); color:var(--sa-muted); border:0; width:34px; height:34px; border-radius:50%; display:grid; place-items:center; }
+#study-chat-proto .sa-close svg { width:17px; height:17px; }
+#study-chat-proto .sa-ref { border-top:1px solid var(--sa-line); padding:16px 0; }
+#study-chat-proto .sa-ref h4 { font-size:15px; font-weight:500; margin:6px 0; }
+#study-chat-proto .sa-ref small { color:var(--sa-muted); font-size:11px; }
+#study-chat-proto .sa-ref details { color:var(--sa-muted); font-size:13px; margin-top:12px; }
+#study-chat-proto .sa-ref summary { cursor:pointer; color:var(--sa-accent); }
+#study-chat-proto .sa-ref details p { padding:10px 12px; border-radius:10px; background:var(--sa-bg); }
+#study-chat-proto .sa-reference-button { border:0; background:transparent; color:var(--sa-accent); padding:7px 0; font-size:12px; display:flex; align-items:center; gap:5px; }
+#study-chat-proto .sa-reference-button svg { width:13px; height:13px; }
+#study-chat-proto .sa-notice { font-size:11px; color:var(--sa-muted); border-top:1px solid var(--sa-line); padding-top:12px; }
+#study-chat-proto .sa-empty { padding:80px 0 55px; }
+#study-chat-proto .sa-empty h2 { font-size:25px; line-height:1.45; font-weight:500; letter-spacing:-.6px; margin:0 0 15px; }
+#study-chat-proto .sa-empty p { color:var(--sa-muted); margin:0 0 25px; }
+#study-chat-proto .sa-suggestion { display:block; border:1px solid var(--sa-line); border-radius:13px; background:var(--sa-paper); color:var(--sa-ink); font-size:13px; padding:12px 14px; text-align:left; width:100%; margin:9px 0; }
+#study-chat-proto .sa-footnote { margin-top:9px; color:var(--sa-muted); text-align:center; font-size:11px; }
+@media (max-width:380px) { #study-chat-proto .sa-thread { padding:16px; height:445px; } #study-chat-proto .sa-header { padding-left:16px; padding-right:16px; } #study-chat-proto .sa-phone { border-radius:20px; } #study-chat-proto .sa-input-hint { max-width:150px; } }
+@media (pointer:coarse) { #study-chat-proto button { min-height:44px; } #study-chat-proto textarea { font-size:16px; } }
+</style>
+<div id="study-chat-proto">
+  <div class="sa-review"><span>StudyAgent · 交互原型 01</span><label>场景<select id="sa-scene" aria-label="预览场景"><option value="reading">日常聊天</option><option value="empty">首次进入</option><option value="generating">正在处理</option><option value="failure">部分保存后失败</option><option value="offline">断线核对</option></select></label></div>
+  <div class="sa-phone" aria-label="StudyAgent 聊天界面">
+    <div class="sa-system"><span>9:41</span><div class="sa-system-right"><i data-lucide="signal" aria-hidden="true"></i><i data-lucide="wifi" aria-hidden="true"></i><i data-lucide="battery-full" aria-hidden="true"></i></div></div>
+    <header class="sa-header"><div class="sa-logo"><i data-lucide="sprout" aria-hidden="true"></i></div><div><div class="sa-brand">StudyAgent</div><div class="sa-sub">把新知识，变成你的能力</div></div><span class="sa-header-tag">学习与交流</span></header>
+    <div class="sa-thread-wrap"><div class="sa-thread" id="sa-thread" aria-label="聊天记录"><div id="sa-messages"></div><div id="sa-status" aria-live="polite"></div></div><button class="sa-jump" id="sa-jump" hidden>回到最新 ↓</button></div>
+    <div class="sa-composer"><div class="sa-input-box"><textarea id="sa-input" aria-label="输入消息" placeholder="回答、追问，或聊一个新主题…"></textarea><div class="sa-input-bottom"><span class="sa-input-hint" id="sa-hint">按你的节奏，慢慢来</span><button class="sa-primary" id="sa-action" disabled><span>发送</span><i data-lucide="arrow-up" aria-hidden="true"></i></button></div></div><div class="sa-home"></div></div>
+    <div class="sa-veil" id="sa-overlay" hidden><section class="sa-sheet" role="dialog" aria-modal="true" aria-labelledby="sa-sheet-title"><div class="sa-handle"></div><div class="sa-sheet-head"><h3 id="sa-sheet-title">这条回复的来源</h3><button class="sa-close" id="sa-close" aria-label="关闭来源"><i data-lucide="x" aria-hidden="true"></i></button></div><div id="sa-sheet-body"></div></section></div>
+  </div>
+  <div class="sa-footnote">示例内容 · 可发送、停止、重试与查看来源</div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('study-chat-proto');
+  const $ = (id) => root.querySelector('#' + id);
+  const messages = $('sa-messages'), thread = $('sa-thread'), input = $('sa-input');
+  const action = $('sa-action'), status = $('sa-status'), scene = $('sa-scene');
+  let mode = 'ready', timers = [], historyLoaded = false, hasNew = false, lastFocus = null;
+  const icons = () => { if (globalThis.lucide) globalThis.lucide.createIcons(); };
+  const later = (fn, ms) => { const id = setTimeout(fn, ms); timers.push(id); };
+  const cancelTimers = () => { timers.forEach(clearTimeout); timers = []; };
+  const nearBottom = () => thread.scrollHeight - thread.scrollTop - thread.clientHeight < 70;
+  const scrollBottom = () => { thread.scrollTop = thread.scrollHeight; hasNew = false; $('sa-jump').hidden = true; };
+  const scrollIfFollowing = (following) => { if (following) scrollBottom(); else { hasNew = true; $('sa-jump').hidden = false; } };
+  const date = '<div class="sa-date">今天 · 09:41</div>';
+  const userNode = (text) => { const node = document.createElement('div'); node.className = 'sa-user'; node.textContent = text; return node; };
+  function agentNode(html, sources = true) {
+    const node = document.createElement('article'); node.className = 'sa-agent';
+    node.innerHTML = '<div class="sa-eyebrow"><i data-lucide="sprout" aria-hidden="true"></i> STUDYAGENT</div>' + html + (sources ? '<button class="sa-source" data-source><i data-lucide="book-open" aria-hidden="true"></i> 来源 · 1 份资料 <span aria-hidden="true">↗</span></button>' : '');
+    return node;
+  }
+  const lesson = '<h3>先理解：谁来真正执行工具？</h3><p>可以把它分成两件事：<strong>模型提出要做什么，程序负责执行。</strong></p><ol><li>模型提出工具名称和参数。</li><li>程序校验请求，再调用对应工具。</li><li>结果交回模型，组织下一步回复。</li></ol><div class="sa-code"><div class="sa-code-top"><span>执行过程 · 伪代码</span><button data-code>展开代码</button></div><pre hidden>intent = model.decide(context)\nresult = execute(validate(intent))\nreply = model.respond(result)</pre></div><div class="sa-question"><small>想一想</small><p>如果模型给出了错误的参数，<br>你觉得应该在哪一步拦住它？</p></div>';
+  function base(withLesson = true) {
+    messages.innerHTML = '<button class="sa-history" data-history>查看更早的消息</button>' + date;
+    messages.append(userNode('我想了解 Agent 的工具调用，今天有 20 分钟。'));
+    if (withLesson) messages.append(agentNode(lesson));
+  }
+  function paintStatus(text, detail = '', button = '', warning = false) {
+    status.innerHTML = text ? '<div class="sa-status' + (warning ? ' sa-warning' : '') + '"><div class="sa-status-line"><i data-lucide="' + (warning ? 'circle-alert' : 'circle-dashed') + '" aria-hidden="true"></i><span>' + text + '</span></div>' + (detail ? '<small>' + detail + '</small>' : '') + (button ? '<button data-retry>' + button + '</button>' : '') + '</div>' : '';
+    icons(); updateInput();
+  }
+  function updateInput() {
+    const count = Array.from(input.value).length;
+    const busy = ['processing','stopping','checking'].includes(mode);
+    const label = mode === 'processing' ? '停止' : mode === 'stopping' ? '正在停止' : mode === 'checking' ? '正在核对' : '发送';
+    action.innerHTML = '<span>' + label + '</span><i data-lucide="' + (busy ? 'square' : 'arrow-up') + '" aria-hidden="true"></i>';
+    action.disabled = mode === 'stopping' || mode === 'checking' || (!busy && (!input.value.trim() || count > 2000));
+    $('sa-hint').textContent = count > 2000 ? '已超出上限 · ' + count + ' / 2000' : busy ? '草稿可以先写，结束后再发送' : count ? count + ' / 2000' : '按你的节奏，慢慢来';
+    icons();
+  }
+  function renderScene(value) {
+    cancelTimers(); mode = 'ready'; historyLoaded = false; hasNew = false;
+    input.value = ''; closeSheet(false); base();
+    if (value === 'empty') {
+      messages.innerHTML = '<div class="sa-empty"><div class="sa-eyebrow"><i data-lucide="sprout" aria-hidden="true"></i> 每一点理解，都算进步</div><h2>今天，想弄懂什么？</h2><p>一个概念、一段代码，<br>或一个一直想问的问题。</p><button class="sa-suggestion" data-suggestion="我想了解 Agent 的工具调用，今天有 20 分钟。">用 20 分钟，了解 Agent 工具调用 ↗</button><button class="sa-suggestion" data-suggestion="我想聊聊 AI Coding，应该从哪里开始？">AI Coding，应该从哪里开始？ ↗</button></div>';
+      paintStatus('');
+    } else if (value === 'generating') {
+      base(false); mode = 'processing'; paintStatus('正在整理学习内容…', '你可以先编辑下一条草稿');
+    } else if (value === 'failure') {
+      messages.append(userNode('应该在执行工具之前校验。'));
+      messages.append(agentNode('<p>对，校验应当发生在执行之前。这样无效参数就不会传给工具。</p>', false));
+      mode = 'failed'; paintStatus('后续内容未能生成', '你的回答和这条反馈已保存', '重试', true);
+    } else if (value === 'offline') {
+      messages.append(userNode('能再举一个例子吗？'));
+      mode = 'offline'; paintStatus('连接中断，任务状态待确认', '已显示的内容会保留，核对后再继续', '重试', true);
+      action.disabled = true;
+    } else paintStatus('');
+    icons(); thread.scrollTop = value === 'reading' || value === 'empty' ? 0 : thread.scrollHeight;
+  }
+  function send() {
+    if (mode === 'processing') {
+      cancelTimers(); mode = 'stopping'; paintStatus('正在停止…', '等待任务结束，已保存内容会保留'); scrollBottom();
+      later(() => { mode = 'ready'; paintStatus('已停止', '已保存内容保留，你可以继续发送'); scrollBottom(); }, 1100); return;
+    }
+    if (['stopping','checking','offline'].includes(mode) || !input.value.trim() || Array.from(input.value).length > 2000) return;
+    if (scene.value === 'empty') messages.innerHTML = date;
+    const text = input.value; input.value = ''; messages.append(userNode(text)); mode = 'processing';
+    paintStatus('正在理解你的问题…', '回复准备好后会完整出现'); scrollBottom();
+    later(() => { const following = nearBottom(); paintStatus('正在整理回复…'); scrollIfFollowing(following); }, 1400);
+    later(() => {
+      const following = nearBottom();
+      const html = scene.value === 'empty' ? lesson : '<p>我们可以用一个小例子继续思考。</p><p>假设工具需要一个数字，但收到的是一段文字。先检查参数格式，再决定是否执行；如果不符合要求，就返回明确说明。</p><div class="sa-question"><small>接着想一想</small><p>如果参数格式正确，但工具暂时不可用，该怎么办？</p></div>';
+      messages.append(agentNode(html)); mode = 'ready'; scene.value = 'reading'; paintStatus(''); scrollIfFollowing(following);
+    }, 3500);
+  }
+  function retry() {
+    cancelTimers(); const offline = mode === 'offline'; mode = 'checking'; paintStatus(offline ? '正在核对任务状态…' : '正在核对已保存内容…'); scrollBottom();
+    later(() => {
+      if (offline) { mode = 'ready'; messages.append(agentNode('<p>举个例子：工具需要一个城市名称。程序先确认名称不为空，再发起查询；工具返回结果后，模型才组织回答。</p>')); paintStatus('已恢复连接', '回复已保存，可以继续交流'); scrollBottom(); }
+      else { mode = 'processing'; paintStatus('正在继续生成后续内容…', '已保存的回答和反馈不会重复'); scrollBottom(); later(() => { messages.append(agentNode('<h3>再进一步：工具执行失败怎么办？</h3><p>参数校验通过，只是第一步。工具还可能因为连接中断而失败。</p><div class="sa-question"><small>继续讨论</small><p>这时直接告诉用户“已经完成”，会有什么问题？</p></div>')); mode = 'ready'; paintStatus(''); scrollBottom(); }, 1800); }
+    }, 1200);
+  }
+  function closeSheet(restore = true) { $('sa-overlay').hidden = true; root.querySelector('.sa-header').inert = false; root.querySelector('.sa-thread-wrap').inert = false; root.querySelector('.sa-composer').inert = false; if (restore && lastFocus) lastFocus.focus(); }
+  function openSources(button) {
+    lastFocus = button; $('sa-sheet-title').textContent = '这条回复的来源';
+    $('sa-sheet-body').innerHTML = '<div class="sa-ref"><small>01 · 学习资料示例</small><h4>工具调用与执行边界</h4><small>发布日期未知</small><details><summary>查看引用片段</summary><p>模型提出调用意图，程序校验参数并执行工具，再将结果交回。此处为界面演示编写的示例内容。</p></details><button class="sa-reference-button" data-original>预览示例原文 <i data-lucide="arrow-up-right" aria-hidden="true"></i></button></div><div class="sa-notice">原型示例资料，不是真实检索结果。</div>';
+    $('sa-overlay').hidden = false; root.querySelector('.sa-header').inert = true; root.querySelector('.sa-thread-wrap').inert = true; root.querySelector('.sa-composer').inert = true; icons(); $('sa-close').focus();
+  }
+  scene.addEventListener('change', () => renderScene(scene.value));
+  action.addEventListener('click', send);
+  input.addEventListener('input', () => { updateInput(); if (mode === 'offline') action.disabled = true; });
+  root.addEventListener('click', (event) => {
+    const source = event.target.closest('[data-source]'); if (source) openSources(source);
+    const suggestion = event.target.closest('[data-suggestion]'); if (suggestion) { input.value = suggestion.dataset.suggestion; updateInput(); input.focus(); }
+    const code = event.target.closest('[data-code]'); if (code) { const pre = code.closest('.sa-code').querySelector('pre'); pre.hidden = !pre.hidden; code.textContent = pre.hidden ? '展开代码' : '收起代码'; }
+    if (event.target.closest('[data-retry]')) retry();
+    const history = event.target.closest('[data-history]'); if (history && !historyLoaded) { const oldHeight = thread.scrollHeight; const old = agentNode('<p>欢迎回来。想了解一个概念，或者继续讨论上次的问题，都可以直接告诉我。</p>', false); history.after(old); history.textContent = '已加载全部消息'; history.disabled = true; historyLoaded = true; thread.scrollTop += thread.scrollHeight - oldHeight; }
+    if (event.target.closest('[data-original]')) { $('sa-sheet-title').textContent = '示例原文'; $('sa-sheet-body').innerHTML = '<div class="sa-ref"><small>学习资料示例 · 非真实外部页面</small><h4>工具调用与执行边界</h4><p>把“提出调用”与“实际执行”分开，便于检查参数、观察结果，并在出现问题时给出明确反馈。</p><p>模型输出工具名称与参数。应用校验后调用工具，再把执行结果传回模型。教学示例仅用于展示原文阅读样式。</p><button class="sa-reference-button" data-back-source>← 返回来源</button></div>'; }
+    if (event.target.closest('[data-back-source]')) openSources(lastFocus);
+  });
+  $('sa-close').addEventListener('click', () => closeSheet());
+  $('sa-overlay').addEventListener('click', (event) => { if (event.target === $('sa-overlay')) closeSheet(); });
+  root.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('sa-overlay').hidden) closeSheet(); if (event.key === 'Tab' && !$('sa-overlay').hidden) { const controls = [...$('sa-overlay').querySelectorAll('button,summary')]; const first = controls[0], last = controls[controls.length - 1]; if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); } } });
+  thread.addEventListener('scroll', () => { $('sa-jump').hidden = nearBottom(); if (nearBottom()) hasNew = false; });
+  $('sa-jump').addEventListener('click', scrollBottom);
+  renderScene('reading');
+  const design = { size:15, breathing:21, tone:'sage' };
+  const renderDesign = () => { root.style.fontSize = design.size + 'px'; thread.style.paddingLeft = design.breathing + 'px'; thread.style.paddingRight = design.breathing + 'px'; root.style.setProperty('--sa-accent', design.tone === 'ink' ? 'light-dark(#344751,#bfd0da)' : 'light-dark(#286448,#9bceb1)'); root.style.setProperty('--sa-soft', design.tone === 'ink' ? 'light-dark(#edf1f4,#303b43)' : 'light-dark(#edf3ee,#2d3b32)'); };
+  if (globalThis.Tweak) { const tweak = new globalThis.Tweak({container:root.querySelector('.sa-phone'),onChange:renderDesign}); tweak.addSlider(design,'size',{label:'正文字号',min:14,max:18,unit:'px'}); tweak.addSlider(design,'breathing',{label:'阅读留白',min:16,max:28,unit:'px'}); tweak.addSelect(design,'tone',{label:'强调色',options:[{label:'鼠尾草绿',value:'sage'},{label:'墨蓝灰',value:'ink'}]}); }
+})();
+</script>
