@@ -1,3 +1,4 @@
+import type { DebugHandler } from '../debug/routes.js';
 import { createServer, type IncomingMessage } from 'node:http';
 import { BusinessError } from '../../../business/shared/contracts.js';
 import { ChatApiError } from '../../../application/chat/contracts.js';
@@ -7,7 +8,7 @@ import type { ChatAcceptance } from '../../../application/chat/services/acceptan
 import type { ChatEvents } from './events.js';
 import type { ChatLifecycle } from '../../../application/chat/services/lifecycle.js';
 
-async function readBody(request: IncomingMessage): Promise<unknown> {
+export async function readBody(request: IncomingMessage): Promise<unknown> {
   if (request.headers['content-type']?.split(';')[0]?.trim() !== 'application/json') {
     throw new ChatApiError(400, 'invalid_input', '需要 application/json 正文。');
   }
@@ -31,12 +32,16 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
 export function createChatServer(
   queries: ChatQueries,
   services?: { acceptance: ChatAcceptance; events: ChatEvents; lifecycle?: ChatLifecycle },
+  debug?: DebugHandler,
 ) {
   return createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json; charset=utf-8');
     response.setHeader('Cache-Control', 'no-store');
     try {
       const url = new URL(request.url ?? '/', 'http://localhost');
+      if (await debug?.(request, response, url)) {
+        return;
+      }
       const path = url.pathname;
       const taskMatch = /^\/api\/v1\/tasks\/([^/]+)$/.exec(path);
       const requestMatch = /^\/api\/v1\/chat\/requests\/([^/]+)$/.exec(path);

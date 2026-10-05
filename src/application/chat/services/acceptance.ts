@@ -10,14 +10,20 @@ export function isRequestId(value: unknown): value is string {
   );
 }
 
-export function validateSend(value: unknown): { requestId: string; text: string } {
+export function validateSend(value: unknown): {
+  requestId: string;
+  expectedChatId: string;
+  text: string;
+} {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new ChatApiError(400, 'invalid_input', '需要 requestId 和 text。');
   }
   const input = value as Record<string, unknown>;
   if (
-    Object.keys(input).some((key) => !['requestId', 'text'].includes(key)) ||
+    Object.keys(input).some((key) => !['requestId', 'expectedChatId', 'text'].includes(key)) ||
     !isRequestId(input.requestId) ||
+    typeof input.expectedChatId !== 'string' ||
+    !input.expectedChatId.trim() ||
     typeof input.text !== 'string' ||
     !input.text.trim() ||
     Array.from(input.text).length > 2000
@@ -28,7 +34,7 @@ export function validateSend(value: unknown): { requestId: string; text: string 
       'requestId 必须是 UUID，text 必须是 1–2000 码点的非空文字。',
     );
   }
-  return { requestId: input.requestId, text: input.text };
+  return { requestId: input.requestId, expectedChatId: input.expectedChatId, text: input.text };
 }
 
 export class ChatAcceptance {
@@ -44,6 +50,9 @@ export class ChatAcceptance {
     const input = validateSend(value);
     const accepted = this.unit.run((work) => {
       const scope = { userId: this.userId, chatId: work.getOrCreateChat(this.userId).id };
+      if (scope.chatId !== input.expectedChatId) {
+        throw new ChatApiError(409, 'stale_chat', '聊天身份已过期，请刷新当前聊天。');
+      }
       const previous = work.tasks.getRequest(scope, input.requestId);
       const request = {
         ...scope,
@@ -51,7 +60,7 @@ export class ChatAcceptance {
         kind: 'send' as const,
         method: 'POST' as const,
         path: '/api/v1/chat/messages',
-        body: { text: input.text },
+        body: { expectedChatId: input.expectedChatId, text: input.text },
         createdAt: new Date().toISOString(),
       };
       if (previous) {

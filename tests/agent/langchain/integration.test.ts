@@ -105,7 +105,14 @@ for (const engineName of ['manual', 'langchain'] as const) {
       const response = await fetch(`${fixture.base}/tasks/${follow.data.task.taskId}/stop`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestId: randomUUID() }),
+        body: JSON.stringify({
+          requestId: randomUUID(),
+          expectedChatId: (
+            (await fetch(fixture.base + '/chat').then((r) => r.json())) as {
+              data: { chatId: string };
+            }
+          ).data.chatId,
+        }),
       });
       assert.equal(response.status, 202);
       release();

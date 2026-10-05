@@ -59,6 +59,8 @@ if (!values.real) {
       userId: 'acceptance',
       port: 0,
       business,
+      serviceMode: 'real',
+      modelName: modelConfig.model,
       model: createChatModel(modelConfig),
       modelTimeoutMs: modelConfig.modelTimeoutMs,
       context: {
@@ -76,6 +78,9 @@ if (!values.real) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           requestId,
+          expectedChatId: (
+            (await fetch(base + '/chat').then((r) => r.json())) as { data: { chatId: string } }
+          ).data.chatId,
           text: '我想学习 Agent，安排 20 分钟，请依据已有资料出一道入门题。',
         }),
       });

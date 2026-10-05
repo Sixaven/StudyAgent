@@ -10,20 +10,24 @@ export interface ChatRecovery {
   interrupt(task: ExternalTask): void;
 }
 
-function requestId(value: unknown): string {
+function controlInput(value: unknown): { requestId: string; expectedChatId: string } {
   if (
     !value ||
     typeof value !== 'object' ||
     Array.isArray(value) ||
-    Object.keys(value).some((key) => key !== 'requestId')
+    Object.keys(value).some((key) => !['requestId', 'expectedChatId'].includes(key))
   ) {
     throw new ChatApiError(400, 'invalid_input', '只接受 requestId。');
   }
   const input = value as Record<string, unknown>;
-  if (!isRequestId(input.requestId)) {
+  if (
+    !isRequestId(input.requestId) ||
+    typeof input.expectedChatId !== 'string' ||
+    !input.expectedChatId.trim()
+  ) {
     throw new ChatApiError(400, 'invalid_input', 'requestId 必须是 UUID。');
   }
-  return input.requestId;
+  return { requestId: input.requestId, expectedChatId: input.expectedChatId };
 }
 
 export class ChatLifecycle {
@@ -65,9 +69,13 @@ export class ChatLifecycle {
   }
 
   stop(taskId: string, value: unknown) {
-    const id = requestId(value);
+    const input = controlInput(value);
+    const id = input.requestId;
     const task = this.unit.run((work) => {
       const scope = { userId: this.userId, chatId: work.getOrCreateChat(this.userId).id };
+      if (scope.chatId !== input.expectedChatId) {
+        throw new ChatApiError(409, 'stale_chat', '聊天身份已过期，请刷新当前聊天。');
+      }
       const previous = work.tasks.getRequest(scope, id);
       const request = {
         ...scope,
@@ -76,7 +84,7 @@ export class ChatLifecycle {
         kind: 'stop' as const,
         method: 'POST' as const,
         path: `/api/v1/tasks/${taskId}/stop`,
-        body: {},
+        body: { expectedChatId: input.expectedChatId },
         createdAt: new Date().toISOString(),
       };
       if (previous) {
@@ -107,9 +115,13 @@ export class ChatLifecycle {
   }
 
   retry(taskId: string, value: unknown) {
-    const id = requestId(value);
+    const input = controlInput(value);
+    const id = input.requestId;
     const candidate = this.unit.run((work) => {
       const scope = { userId: this.userId, chatId: work.getOrCreateChat(this.userId).id };
+      if (scope.chatId !== input.expectedChatId) {
+        throw new ChatApiError(409, 'stale_chat', '聊天身份已过期，请刷新当前聊天。');
+      }
       if (work.tasks.getRequest(scope, id)) {
         return null;
       }
@@ -127,6 +139,9 @@ export class ChatLifecycle {
     // Synchronous reads and the acceptance transaction cannot interleave with another request.
     const accepted = this.unit.run((work) => {
       const scope = { userId: this.userId, chatId: work.getOrCreateChat(this.userId).id };
+      if (scope.chatId !== input.expectedChatId) {
+        throw new ChatApiError(409, 'stale_chat', '聊天身份已过期，请刷新当前聊天。');
+      }
       const previous = work.tasks.getRequest(scope, id);
       const request = {
         ...scope,
@@ -134,7 +149,7 @@ export class ChatLifecycle {
         kind: 'retry' as const,
         method: 'POST' as const,
         path: `/api/v1/tasks/${taskId}/retry`,
-        body: {},
+        body: { expectedChatId: input.expectedChatId },
         createdAt: new Date().toISOString(),
       };
       if (previous) {

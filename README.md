@@ -48,9 +48,15 @@ flowchart TD
 src/
   business/            学习、知识、采集的领域模型、规则、服务与 ports
   agent/               执行循环、上下文、双引擎、工具与聊天学习编排
-  application/chat/    聊天应用契约及请求、任务生命周期
+  application/
+    chat/              聊天应用契约及请求、任务生命周期
+    debug/             调试契约、能力接口与查询/重置协调（已初始化目录）
   infrastructure/      SQLite、模型、HTTP/SSE、来源与文件存储实现
+    debug/             执行事件适配与有界调试记录存储
+    http/debug/        独立调试 HTTP 适配
+    sqlite/debug/      重置回执等调试协调数据的存储
   bootstrap/           配置读取、依赖组装和资源生命周期
+    debug/             调试依赖组装
 scripts/
   demo/                业务与 Agent 演示
   operations/          初始化、主题准备、采集与服务启动
@@ -64,6 +70,10 @@ docs/                  使用说明、设计、任务和验收记录
 
 `var/`、`dist/`、`node_modules/` 分别存放运行数据、编译产物和依赖，不手工维护。
 `docs/` 默认被 Git 忽略，其中部分文档已单独跟踪；下方文档入口随本仓库维护。
+
+调试目录目前仅完成结构初始化，尚未提供调试 API、日志缓存或重置功能。应用服务依赖窄接口，
+Agent 与业务模块不依赖调试模块；学习数据清理规则与实现仍由 learning 模块拥有，
+请求和任务清理由对应应用存储负责，调试服务只协调。后续实现不应由调试目录集中删除业务表。
 
 ## 快速开始
 
@@ -114,3 +124,5 @@ npm test
 - [Agent 使用说明](docs/agent-layer-usage.md)：演示命令、模型配置与持久化学习。
 - [聊天 API 使用说明](docs/chat-api-usage.md)：服务启动、数据准备、HTTP/SSE 与恢复协议。
 - [LangChain 学习说明](docs/learning/langchain-agent.md)：框架 API、执行流程与双引擎对照。
+- [调试功能设计](docs/debug/debug-design.md)：公共框架、四项功能、重置一致性与实现边界。
+- [调试功能接入教程](docs/debug/adding-debug-feature.md)：新增查询、详情与入口的接入步骤。

@@ -174,11 +174,13 @@ if (values.mode === 'offline') {
       const base = `http://127.0.0.1:${api.address.port}/api/v1`;
       const initial = await fetch(base + '/chat');
       assert.equal(initial.status, 200);
+      const expectedChatId = ((await initial.json()) as { data: { chatId: string } }).data.chatId;
       const accepted = await fetch(base + '/chat/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           requestId: randomUUID(),
+          expectedChatId,
           text: `我想学习 ${topic.name} 的原理，今天有20分钟，请依据资料出一道入门题。`,
         }),
       });

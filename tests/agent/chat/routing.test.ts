@@ -203,7 +203,14 @@ test('MCP alias routes to a trusted topic, preserves goal, and retry does not re
     const response = await fetch(fixture.base + '/tasks/' + failed.taskId + '/retry', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestId: randomUUID() }),
+      body: JSON.stringify({
+        requestId: randomUUID(),
+        expectedChatId: (
+          (await fetch(fixture.base + '/chat').then((r) => r.json())) as {
+            data: { chatId: string };
+          }
+        ).data.chatId,
+      }),
     });
     assert.equal(response.status, 202);
     const body = (await response.json()) as { data: { taskId: string } };
@@ -528,7 +535,11 @@ test('clarification slots survive multiple turns and restart; canonical MCP reta
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestId: randomUUID(), text: '那就 MCP' }),
+        body: JSON.stringify({
+          requestId: randomUUID(),
+          expectedChatId: fixture.chatId,
+          text: '那就 MCP',
+        }),
       },
     );
     assert.equal(response.status, 202);

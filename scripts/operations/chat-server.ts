@@ -62,6 +62,7 @@ if (values.mode === 'read') {
   }
 }
 const api = await openChatApi({
+  serviceMode: values.mode as 'read' | 'script' | 'real',
   userId: values.user!,
   host: values.host!,
   port: Number(values.port),
@@ -82,7 +83,7 @@ const api = await openChatApi({
       }
     : {}),
 });
-console.log(`Chat API v0.3 (${values.mode}): http://${values.host}:${values.port}/api/v1/chat`);
+console.log(`Chat API v0.4 (${values.mode}): http://${values.host}:${values.port}/api/v1/chat`);
 console.log(`Database: ${config.databasePath}; user: ${values.user}; engine/model: ${label}`);
 console.log(`Raw files: ${config.rawFilesPath}`);
 if (values.mode === 'script') {

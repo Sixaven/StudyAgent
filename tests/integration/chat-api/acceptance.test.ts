@@ -220,7 +220,9 @@ for (const engineName of ['manual', 'langchain'] as const) {
           () => true,
         );
         const requestId = randomUUID();
-        assert.throws(() => service.accept({ requestId, text: '学习 Agent' }));
+        assert.throws(() =>
+          service.accept({ requestId, expectedChatId: queries.chat().chatId, text: '学习 Agent' }),
+        );
         assert.equal(dispatched, false);
         assert.equal(queries.chat().page.messages.length, 0);
         assert.equal(queries.chat().latestTask, null);

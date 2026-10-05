@@ -19,7 +19,7 @@ export async function chatFixture(
   publish = true,
   modelOptions: Pick<
     Parameters<typeof openChatApi>[0],
-    'context' | 'modelTimeoutMs' | 'diagnostic' | 'modelName'
+    'context' | 'modelTimeoutMs' | 'diagnostic' | 'modelName' | 'debug' | 'serviceMode'
   > = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'study-chat-m6-'));
@@ -50,11 +50,21 @@ export async function chatFixture(
   });
   assert.ok(api.address && typeof api.address === 'object');
   const base = `http://127.0.0.1:${api.address.port}/api/v1`;
+  const chatId = (
+    (await fetch(base + '/chat').then((r) => r.json())) as { data: { chatId: string } }
+  ).data.chatId;
+  const identities = new Map<string, string>();
   async function post(text: string, requestId: string = randomUUID()) {
+    if (!identities.has(requestId)) {
+      const current = (await fetch(base + '/chat').then((r) => r.json())) as {
+        data: { chatId: string };
+      };
+      identities.set(requestId, current.data.chatId);
+    }
     const response = await fetch(base + '/chat/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestId, text }),
+      body: JSON.stringify({ requestId, expectedChatId: identities.get(requestId), text }),
     });
     const body = (await response.json()) as {
       data: { userMessage: ChatMessageDto; task: TaskSnapshot };
@@ -77,6 +87,7 @@ export async function chatFixture(
     api,
     business,
     base,
+    chatId,
     post,
     finished,
     async close() {

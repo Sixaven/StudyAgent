@@ -100,7 +100,12 @@ async function control(
   const response = await fetch(`${base}/tasks/${taskId}/${kind}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ requestId }),
+    body: JSON.stringify({
+      requestId,
+      expectedChatId: (
+        (await fetch(base + '/chat').then((r) => r.json())) as { data: { chatId: string } }
+      ).data.chatId,
+    }),
   });
   const body = (await response.json()) as {
     data: TaskSnapshot;
@@ -556,7 +561,13 @@ for (const engineName of ['manual', 'langchain'] as const) {
           const response = await fetch(base + '/chat/messages', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ requestId, text }),
+            body: JSON.stringify({
+              requestId,
+              expectedChatId: (
+                (await fetch(base + '/chat').then((r) => r.json())) as { data: { chatId: string } }
+              ).data.chatId,
+              text,
+            }),
           });
           assert.equal(response.status, 202);
           return { ...((await response.json()) as { data: { task: TaskSnapshot } }), requestId };

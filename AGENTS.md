@@ -16,6 +16,7 @@ StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。�
   - `engines/`：统一 AgentEngine 契约及 manual、langchain 两种执行器。
   - `chat/`：自然语言路由、独立追问及重试恢复策略。
 - `src/application/chat/`：面向聊天客户端的应用契约与服务编排。
+- `src/application/debug/`：调试应用模块，分为 `contracts/`、`ports/` 和 `services/`；负责环境、执行记录、学习上下文查询与重置协调。目前仅初始化目录结构，功能待实现。
 - `src/infrastructure/`：业务和应用接口的具体技术实现。
   - `sqlite/connection/`：数据库连接、事务与迁移执行；`sqlite/schema/` 保存有序迁移定义。
   - `sqlite/learning/`、`sqlite/knowledge/`、`sqlite/ingestion/`：分别实现学习存储、资料与全文检索、采集记录存储。
@@ -23,7 +24,9 @@ StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。�
   - `raw-files/`：原始响应归档；`scheduling/`：单体定时采集。
   - `models/`：手写与 LangChain 模型适配；`http/chat/`：聊天 HTTP/SSE 适配。
   - `sqlite/chat-api/`：持久请求索引和外部任务记录。
+  - `debug/`：执行事件适配与有界调试记录存储；`http/debug/`：独立调试 HTTP 适配；`sqlite/debug/`：重置回执等调试协调数据的存储。以上目录目前仅完成结构初始化。
 - `src/bootstrap/`：读取配置、创建具体实现、注入业务服务并管理关闭顺序。
+  - `debug/`：调试配置与依赖组装，注入观察接收器和受控业务能力，尚未接入启动入口。
 
 业务模块内部按职责分组：`domain/` 定义对象与状态，`policies/` 定义确定性规则，`services/` 编排业务操作，`ports/` 定义存储或外部能力接口。知识模块另有 `processing/`（规范化、切块）与 `retrieval/`（查询规则、别名、证据组装）。学习服务细分 `services/session/` 与 `services/settlement/`；模块根目录的 `index.ts` 作为公开出口。
 
@@ -40,6 +43,8 @@ StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。�
 - `config/agent-runtime.json` 在启动时选择引擎，默认 manual；配置错误直接报错，不静默回退或运行中热切换。脚本/真实模型模式与引擎选择分开。
 - 聊天接受时用户消息、请求索引与外部任务同事务保存；模型执行在提交后开始。停止等待执行收尾，重试复用原消息与已保存成果，服务重启只核对遗留任务，不自动重放模型调用。
 - 正常集成入口由外层统一拥有数据库关闭权；停止接收请求后取消并等待采集结束，再释放连接。
+- 调试模块通过窄接口读取业务事实、接收执行观测。业务与 Agent 不导入调试 DTO、记录存储或界面类型；由 bootstrap 注入观察接口，调试适配器完成映射。观测异常或容量限制不能改变业务执行结果。
+- 调试重置服务只协调执行收尾、业务清理和回执。学习清理规则留在 business/learning，SQL 留在 sqlite/learning；请求和任务清理由对应应用存储拥有。新增持久业务数据时，由数据所属模块更新重置能力，不能在调试公共框架中累积业务表删除逻辑。
 
 ### 配置、脚本与文档
 
@@ -50,6 +55,7 @@ StudyAgent 是面向 AI 工程、Agent 与 AI Coding 学习的单用户 Demo。�
 - `var/` 是运行数据目录，`dist/` 是编译产物，`node_modules/` 是依赖目录；均不属于手工维护的源码。
 - 项目说明、目录导航和运行方式见 `README.md`。修改前核对相关源码、公开契约和检查用例，确保说明与实际行为一致。
 - `docs/` 默认被 Git 忽略，部分学习和验收文档已单独跟踪；新增 README 链接前确认目标随仓库提交。HarmonyOS UI 是独立 Git 工程，不包含在本仓库的提交中。
+- `docs/debug/debug-design.md` 与 `docs/debug/adding-debug-feature.md` 保存调试设计和扩展教程；目录初始化不代表方案已实现。HarmonyOS UI 的调试结构在其独立工程的 `entry/src/main/ets/debug/` 中维护。
 
 常用命令：`npm run typecheck` 检查类型，`npm test` 构建并执行自动化检查，`npm run business:demo` 运行离线业务闭环。`npm run business:acceptance` 和采集命令涉及真实网络，不作为纯目录或格式调整的默认检查。
 

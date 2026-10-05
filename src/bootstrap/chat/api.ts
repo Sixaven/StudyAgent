@@ -1,3 +1,5 @@
+import { loadDebugConfig, validateDebugConfig, type DebugConfig } from '../debug/config.js';
+import { createDebug } from '../debug/create-debug.js';
 import type { ContextDiagnosticSink } from '../../agent/context/diagnostics.js';
 import { openBusinessSystem } from '../business.js';
 import { ChatApiError } from '../../application/chat/contracts.js';
@@ -59,6 +61,8 @@ export function createChatReadUnit(system: ReturnType<typeof openBusinessSystem>
 
 export async function openChatApi(options: {
   userId: string;
+  debug?: DebugConfig;
+  serviceMode?: 'read' | 'script' | 'real';
   host?: string;
   port?: number;
   business?: Parameters<typeof openBusinessSystem>[0];
@@ -90,6 +94,16 @@ export async function openChatApi(options: {
       throw new Error('Timeout must be a positive bounded integer');
     }
   }
+  const debugConfig = options.debug ? validateDebugConfig(options.debug) : loadDebugConfig();
+  const serviceMode = options.serviceMode ?? (selected || options.run ? 'script' : 'read');
+  if ((serviceMode === 'read') !== !(selected || options.run)) {
+    throw new Error('Service mode does not match execution');
+  }
+  const debug = createDebug(debugConfig, {
+    serviceMode,
+    engine: serviceMode === 'read' ? null : (options.engine?.name ?? 'manual'),
+    model: serviceMode === 'read' ? null : (options.modelName ?? 'offline-script'),
+  });
   const system = openBusinessSystem(options.business);
   try {
     const unit = createChatReadUnit(system);
@@ -142,6 +156,7 @@ export async function openChatApi(options: {
     const server = createChatServer(
       queries,
       execution ? { acceptance, events, lifecycle } : undefined,
+      debug.handler,
     );
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);

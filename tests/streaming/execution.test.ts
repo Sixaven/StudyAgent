@@ -44,18 +44,26 @@ async function fixture(
   });
   assert.ok(api.address && typeof api.address === 'object');
   const base = `http://127.0.0.1:${api.address.port}/api/v1`;
+  const chatId = (
+    (await fetch(base + '/chat').then((r) => r.json())) as { data: { chatId: string } }
+  ).data.chatId;
   async function task(taskId: string) {
     const response = await fetch(base + '/tasks/' + taskId);
     return ((await response.json()) as { data: TaskSnapshot }).data;
   }
   return {
     base,
+    chatId,
     task,
     async send() {
       const response = await fetch(base + '/chat/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestId: randomUUID(), text: '了解 Agent' }),
+        body: JSON.stringify({
+          requestId: randomUUID(),
+          expectedChatId: chatId,
+          text: '了解 Agent',
+        }),
       });
       assert.equal(response.status, 202);
       return ((await response.json()) as { data: { task: TaskSnapshot } }).data.task;
@@ -176,7 +184,12 @@ test('stop freezes previews while cleanup is pending and clears them only at the
     const stopped = await fetch(f.base + '/tasks/' + accepted.taskId + '/stop', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestId: randomUUID() }),
+      body: JSON.stringify({
+        requestId: randomUUID(),
+        expectedChatId: (
+          (await fetch(f.base + '/chat').then((r) => r.json())) as { data: { chatId: string } }
+        ).data.chatId,
+      }),
     });
     assert.equal(stopped.status, 202);
     await interrupted.waiting;
@@ -187,7 +200,11 @@ test('stop freezes previews while cleanup is pending and clears them only at the
     const busy = await fetch(f.base + '/chat/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestId: randomUUID(), text: '另一个问题' }),
+      body: JSON.stringify({
+        requestId: randomUUID(),
+        expectedChatId: f.chatId,
+        text: '另一个问题',
+      }),
     });
     assert.equal(busy.status, 409);
     cleanup.release();

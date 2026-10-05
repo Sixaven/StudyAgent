@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "maxTasksPerUser": 20,
+  "maxEventsPerTask": 500,
+  "maxBytesPerTask": 1048576,
+  "maxEventPageBytes": 131072,
+  "maxModelPreviewBytes": 65536
+}

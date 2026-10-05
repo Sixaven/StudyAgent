@@ -104,3 +104,8 @@ export interface ChatExecutionPointer {
 export function isActiveStatus(status: TaskStatus): boolean {
   return status === 'running' || status === 'stopping';
 }
+
+export interface ChatWriteIdentity {
+  requestId: string;
+  expectedChatId: string;
+}
