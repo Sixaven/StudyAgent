@@ -116,12 +116,13 @@ export interface ContextFragment {
 }
 export interface ContextBudgetReport {
   readonly estimatedBeforeTrimming?: number;
-  readonly estimateUnit?: 'utf8_bytes_with_overhead' | 'estimator_units';
+  readonly estimateUnit?: 'utf8_bytes_with_overhead' | 'estimator_units' | 'tokens';
+  readonly tokenizer?: import('./context/counting/contracts.js').TokenizerIdentity;
   readonly componentsAreAdditive?: boolean;
   readonly estimatedBeforeEvidenceSelection?: number;
   readonly reservedOutput?: number;
   readonly reservedProtocol?: number;
-  readonly estimatorKind?: 'utf8_bytes_conservative' | 'injected';
+  readonly estimatorKind?: 'utf8_bytes_conservative' | 'injected' | 'model_tokenizer';
   readonly components?: Readonly<Record<string, number>>;
   readonly componentsAreApproximate?: boolean;
   readonly evidenceSelection?: readonly EvidenceSelectionReport[];

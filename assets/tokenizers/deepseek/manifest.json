@@ -1,0 +1,11 @@
+{
+  "profile": "deepseek-v41-text",
+  "revision": "8cadfede7063c896b944e7bae05daa3549ae97ea",
+  "templateRevision": "visible-fields-v1-approximate",
+  "source": "https://github.com/deepseek-ai/deepseek-recipe",
+  "license": "MIT",
+  "files": {
+    "tokenizer.json": "81f64d1248a68ce3663e07ab3ee48b851e5df0e32d27cb98e4c9a268151e8d99",
+    "tokenizer_config.json": "27b8fb3cd65e0a2bf282936d0fab1dc4e6d1b96f542ace1bf79b245b278f569a"
+  }
+}

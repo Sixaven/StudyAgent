@@ -4,6 +4,7 @@ import type { JsonValue } from '../../../src/business/shared/contracts.js';
 import type { RuntimeTaskState, TaskMessage } from '../../../src/agent/contracts.js';
 import { createContextBuilder, ContextOverflow } from '../../../src/agent/runtime/context.js';
 import { evidenceItems } from '../../../src/agent/context/evidence-selection.js';
+import { createTokenCounter } from '../../../src/infrastructure/models/tokenizer/counter.js';
 
 function state(results: JsonValue[][]): RuntimeTaskState {
   const calls = results.map((_, index) => ({
@@ -47,6 +48,27 @@ const huge = {
   evidenceId: 'huge',
   text: '```ts\n' + 'Agent tool execution\n'.repeat(1200) + '```',
 };
+
+test('token evidence selection preserves complete items and rejects required overflow', () => {
+  const counter = createTokenCounter('assets/tokenizers/deepseek', 'deepseek-v4-flash');
+  const options = { counter, totalTokens: 600, outputTokens: 0, protocolTokens: 0 };
+  const raw = state([[huge, small]]);
+  const before = structuredClone(raw);
+  const context = createContextBuilder(options)(raw, []);
+  assert.equal(context.budget!.estimateUnit, 'tokens');
+  assert.deepEqual(evidenceItems(context.messages[2]!), [small]);
+  assert.deepEqual(raw, before);
+  const allLarge = createContextBuilder(options)(state([[huge]]), []);
+  assert.match(JSON.stringify(allLarge.messages[2]), /evidence_budget_exceeded/);
+  const required = {
+    ...raw.input,
+    fragments: [{ id: 'original', source: 'evidence' as const, required: true, data: huge }],
+  };
+  assert.throws(
+    () => createContextBuilder(options)({ ...raw, input: required }, []),
+    ContextOverflow,
+  );
+});
 
 test('skips oversized first evidence, preserves exact text/location and raw observations', () => {
   const raw = state([[huge, small]]);

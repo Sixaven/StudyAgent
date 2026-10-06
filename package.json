@@ -11,7 +11,7 @@
     "learning:materials": "npm run build && node dist/scripts/acceptance/learning/materials.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test dist/tests/foundation/*.test.js dist/tests/business/*.test.js dist/tests/integration/*.test.js dist/tests/agent/*.test.js dist/tests/agent/m3/*.test.js dist/tests/agent/chat/*.test.js dist/tests/integration/chat-api/*.test.js dist/tests/agent/langchain/*.test.js dist/tests/agent/context-budget/*.test.js dist/tests/streaming/*.test.js dist/tests/agent/streaming/*.test.js dist/tests/integration/debug/*.test.js dist/tests/integration/debug/reset/*.test.js",
+    "test": "npm run build && node --test dist/tests/foundation/*.test.js dist/tests/business/*.test.js dist/tests/integration/*.test.js dist/tests/agent/*.test.js dist/tests/agent/m3/*.test.js dist/tests/agent/chat/*.test.js dist/tests/integration/chat-api/*.test.js dist/tests/agent/langchain/*.test.js dist/tests/agent/context-budget/*.test.js dist/tests/streaming/*.test.js dist/tests/agent/streaming/*.test.js dist/tests/integration/debug/*.test.js dist/tests/integration/debug/reset/*.test.js dist/tests/agent/tokenizer/*.test.js",
     "db:init": "npm run build && node dist/scripts/operations/db-init.js",
     "topics": "npm run build && node dist/scripts/operations/learning/topics.js",
     "knowledge:demo": "npm run build && node dist/scripts/demo/knowledge-demo.js",
@@ -29,7 +29,8 @@
     "agent:learning": "npm run build && node dist/scripts/demo/agent/learning-demo.js",
     "agent:persistent": "npm run build && node dist/scripts/demo/agent/agent-learning-demo.js",
     "langchain:compare": "npm run build && node dist/scripts/demo/langchain/compare.js",
-    "langchain:basics": "npm run build && node dist/scripts/demo/langchain/basics.js"
+    "langchain:basics": "npm run build && node dist/scripts/demo/langchain/basics.js",
+    "tokenizer:prepare": "npm run build && node dist/scripts/operations/tokenizer/prepare.js"
   },
   "keywords": [],
   "author": "",
@@ -42,6 +43,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "@huggingface/tokenizers": "0.2.0",
     "@langchain/core": "1.2.9",
     "@langchain/openai": "1.5.11",
     "cheerio": "^1.2.0",

@@ -1,0 +1,147 @@
+{
+  "source": "Hugging Face Rust tokenizers Python binding 0.22.2",
+  "revision": "8cadfede7063c896b944e7bae05daa3549ae97ea",
+  "samples": [
+    {
+      "name": "english",
+      "text": "Hello World",
+      "ids": [
+        19923,
+        4495
+      ]
+    },
+    {
+      "name": "chinese",
+      "text": "我想学习 Agent 与工具调用。",
+      "ids": [
+        11458,
+        3028,
+        33988,
+        223,
+        947,
+        8620,
+        22250,
+        320
+      ]
+    },
+    {
+      "name": "emoji",
+      "text": "你好🙂👨‍👩‍👧‍👦",
+      "ids": [
+        30594,
+        80300,
+        227,
+        25730,
+        104,
+        46088,
+        25730,
+        105,
+        46088,
+        25730,
+        103,
+        46088,
+        25730,
+        102
+      ]
+    },
+    {
+      "name": "code",
+      "text": "const x = {\"a\": 1};\n  console.log(x);",
+      "ids": [
+        3949,
+        1527,
+        438,
+        28612,
+        67,
+        3362,
+        223,
+        19,
+        12774,
+        223,
+        11056,
+        8202,
+        4042,
+        3171
+      ]
+    },
+    {
+      "name": "escaping",
+      "text": "\"a\\b\"\n\t<test>",
+      "ids": [
+        4,
+        67,
+        62,
+        68,
+        2701,
+        200,
+        30,
+        7958,
+        32
+      ]
+    },
+    {
+      "name": "markers",
+      "text": "<｜begin▁of▁sentence｜>user<｜end▁of▁sentence｜>",
+      "ids": [
+        0,
+        5265,
+        1
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "name": "complete-tool-round",
+      "templateRevision": "visible-fields-v1-approximate",
+      "input": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "使用证据回答。"
+          },
+          {
+            "role": "user",
+            "content": "解释 Agent tools"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "c1",
+                "type": "function",
+                "function": {
+                  "name": "lookup",
+                  "arguments": "{\"query\":\"Agent\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "tool_call_id": "c1",
+            "content": "完整结果🙂"
+          }
+        ],
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "lookup",
+              "description": "查找资料",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "tokens": 122
+    }
+  ]
+}

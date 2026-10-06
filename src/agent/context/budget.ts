@@ -1,4 +1,5 @@
 import type { ContextBudgetReport, ContextSnapshot } from '../contracts.js';
+import type { InputTokenCounter } from './counting/contracts.js';
 
 export type TokenEstimator = (value: unknown) => number;
 export interface ContextOptions {
@@ -7,6 +8,7 @@ export interface ContextOptions {
   outputTokens?: number;
   protocolTokens?: number;
   estimate?: TokenEstimator;
+  counter?: InputTokenCounter;
 }
 export type BudgetInput = ContextOptions | number;
 export interface ModelMessage {
@@ -78,16 +80,33 @@ export function contextBudget(input: BudgetInput = {}) {
   if (inputLimit <= 0) {
     throw new Error('No input budget remains');
   }
+  if (options.counter && options.estimate) {
+    throw new Error('Specify counter or estimate, not both');
+  }
   const estimator = options.estimate ?? estimateTokens;
+  function checkedCount(count: number): number {
+    if (!Number.isSafeInteger(count) || count < 0) {
+      throw new Error('Invalid token count');
+    }
+    return count;
+  }
   const estimate = (value: unknown) => {
+    if (options.counter) {
+      const text = typeof value === 'string' ? value : JSON.stringify(value);
+      return checkedCount(options.counter.countText(text ?? 'null'));
+    }
     const count = estimator(value);
     if (!Number.isFinite(count) || count < 0) {
       throw new Error('Invalid token estimate');
     }
     return count;
   };
-  const requestCost = (messages: readonly unknown[], tools: readonly unknown[]) =>
-    estimate({ messages, tools }) + messages.length * 64;
+  const requestCost = (messages: readonly unknown[], tools: readonly unknown[]) => {
+    if (options.counter) {
+      return checkedCount(options.counter.countInput({ messages, tools }));
+    }
+    return estimate({ messages, tools }) + messages.length * 64;
+  };
   const cost = (context: ContextSnapshot) =>
     requestCost(modelMessages(context), modelTools(context));
   function report(
@@ -96,6 +115,15 @@ export function contextBudget(input: BudgetInput = {}) {
     removed: readonly string[] = [],
     retained: readonly string[] = [],
   ): ContextBudgetReport {
+    let estimatorKind: ContextBudgetReport['estimatorKind'] = 'utf8_bytes_conservative';
+    let estimateUnit: ContextBudgetReport['estimateUnit'] = 'utf8_bytes_with_overhead';
+    if (options.counter) {
+      estimatorKind = 'model_tokenizer';
+      estimateUnit = 'tokens';
+    } else if (options.estimate) {
+      estimatorKind = 'injected';
+      estimateUnit = 'estimator_units';
+    }
     const messages = modelMessages(context);
     const components: Record<string, number> = {
       system: estimate(context.system),
@@ -106,7 +134,7 @@ export function contextBudget(input: BudgetInput = {}) {
       toolArguments: 0,
       toolResults: 0,
       evidence: 0,
-      messageOverhead: messages.length * 64,
+      messageOverhead: options.counter ? 0 : messages.length * 64,
     };
     for (const fragment of context.fragments ?? []) {
       const category = fragment.source === 'evidence' ? 'evidence' : 'history';
@@ -131,8 +159,9 @@ export function contextBudget(input: BudgetInput = {}) {
       inputLimit,
       reservedOutput: output,
       reservedProtocol: protocol,
-      estimatorKind: options.estimate ? 'injected' : 'utf8_bytes_conservative',
-      estimateUnit: options.estimate ? 'estimator_units' : 'utf8_bytes_with_overhead',
+      estimatorKind,
+      estimateUnit,
+      ...(options.counter ? { tokenizer: options.counter.identity } : {}),
       componentsAreApproximate: true,
       componentsAreAdditive: false,
       components,
