@@ -20,6 +20,7 @@ import type { AgentEngine } from '../../agent/engines/contracts.js';
 import type { ContextOptions } from '../../agent/runtime/context.js';
 import { ChatLifecycle } from '../../application/chat/services/lifecycle.js';
 import { createChatRecovery } from '../../agent/chat/recovery/policy.js';
+import { contextBudget } from '../../agent/context/budget.js';
 
 export function createChatReadUnit(system: ReturnType<typeof openBusinessSystem>): ChatWriteUnit {
   const transactions = system.learning.chatTransactions;
@@ -97,6 +98,9 @@ export async function openChatApi(options: {
     }
   }
   const debugConfig = options.debug ? validateDebugConfig(options.debug) : loadDebugConfig();
+  if (selected && options.context) {
+    contextBudget(options.context); // Validate before opening storage or accepting writes.
+  }
   const serviceMode = options.serviceMode ?? (selected || options.run ? 'script' : 'read');
   if ((serviceMode === 'read') !== !(selected || options.run)) {
     throw new Error('Service mode does not match execution');

@@ -1,0 +1,2 @@
+# Hash-verified tokenizer assets must keep their original bytes on Windows.
+assets/tokenizers/deepseek/* -text

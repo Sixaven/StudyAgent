@@ -53,10 +53,7 @@ export async function compareChat(engineName: EngineName, real = false) {
     };
     const fixture = await chatFixture(engine, real ? 120_000 : 10_000, true, {
       modelTimeoutMs: selected.config.modelTimeoutMs,
-      context: {
-        totalTokens: selected.config.contextTokens,
-        outputTokens: selected.config.maxOutputTokens,
-      },
+      context: selected.context,
     });
     try {
       const actions = [

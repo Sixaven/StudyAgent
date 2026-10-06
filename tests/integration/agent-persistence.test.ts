@@ -1,3 +1,4 @@
+import { configuredContext } from '../../src/bootstrap/agent/counting/configured-counter.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
@@ -78,14 +79,15 @@ for (const name of ['manual', 'langchain'] as const) {
       const events: AgentEvent[] = [];
       const wireSizes: number[] = [];
       const config = loadModelConfig();
+      const context = configuredContext(config);
       const options = {
         environment: { [config.apiKeyEnv]: 'test-only' },
         fetch: (async (_url, init) => {
           const body = JSON.parse(String(init?.body));
           const visible = JSON.stringify(body.messages);
-          const cost = contextBudget().requestCost(body.messages, body.tools ?? []);
+          const cost = contextBudget(context).requestCost(body.messages, body.tools ?? []);
           wireSizes.push(cost);
-          assert.ok(cost <= contextBudget().inputLimit);
+          assert.ok(cost <= contextBudget(context).inputLimit);
           if (requests === 2) {
             assert.equal(visible.split(explanation).length - 1, 1);
           }
@@ -128,6 +130,7 @@ for (const name of ['manual', 'langchain'] as const) {
       const runner = createLearningRunner({
         business: createAgentBusiness(system),
         engine,
+        context,
         events: (event) => events.push(event),
       });
       const started = await runner.run(start());
@@ -161,7 +164,7 @@ for (const name of ['manual', 'langchain'] as const) {
         ),
         wireSizes,
       );
-      console.log(`${name} final input estimates (bytes with overhead): ${wireSizes.join(', ')}`);
+      console.log(`${name} final input estimates (tokens): ${wireSizes.join(', ')}`);
     } finally {
       await system.close();
     }

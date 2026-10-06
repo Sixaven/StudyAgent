@@ -11,8 +11,10 @@ export function createAgent(
     },
 ) {
   const engine = dependencies.engine ?? createManualEngine(dependencies.model);
+  const modelBudget = dependencies.modelBudget ?? dependencies.context;
   const boundDependencies = Object.freeze({
     ...dependencies,
+    ...(modelBudget ? { modelBudget } : {}),
     buildContext: dependencies.buildContext ?? createContextBuilder(dependencies.context),
   });
   return {

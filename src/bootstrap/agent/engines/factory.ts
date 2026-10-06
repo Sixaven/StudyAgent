@@ -6,6 +6,7 @@ import { createChatModel } from '../../../infrastructure/models/chat-model.js';
 import { createLangChainChatModel } from '../../../infrastructure/models/langchain/model.js';
 import { loadModelConfig } from '../../../infrastructure/models/model-config.js';
 import { loadRuntimeConfig } from './config.js';
+import { configuredContext } from '../counting/configured-counter.js';
 
 export function createConfiguredEngine(
   options: {
@@ -17,6 +18,7 @@ export function createConfiguredEngine(
 ) {
   const runtime = loadRuntimeConfig(options.runtimePath);
   const config = loadModelConfig(options.configPath);
+  const context = configuredContext(config);
   const mode = options.mode ?? 'real';
   if (mode !== 'real' && mode !== 'script') {
     throw new Error('Engine mode must be real or script');
@@ -36,11 +38,7 @@ export function createConfiguredEngine(
   return {
     engine,
     config,
-    context: {
-      totalTokens: config.contextTokens,
-      outputTokens: config.maxOutputTokens,
-      protocolTokens: config.protocolTokens ?? 1024,
-    },
+    context,
     label: `${engine.name} / ${mode === 'script' ? 'offline-script' : config.model}`,
   };
 }

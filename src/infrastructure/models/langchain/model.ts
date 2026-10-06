@@ -14,6 +14,7 @@ import {
   modelContextOverflow,
 } from '../../../agent/context/diagnostics.js';
 import { checkRequest, rejectResponse, reportUsage } from '../request-context.js';
+import { configuredTokenCounter } from '../tokenizer/counter.js';
 
 type PartialToolCall = { id: string; name: string; arguments: string };
 
@@ -169,6 +170,7 @@ export function createLangChainChatModel(
   config: ModelConfig,
   options: { environment?: NodeJS.ProcessEnv; fetch?: typeof fetch } = {},
 ): ChatOpenAI {
+  configuredTokenCounter(config);
   const key = (options.environment ?? process.env)[config.apiKeyEnv];
   if (!key?.trim()) {
     throw new Error('Missing model credential: set ' + config.apiKeyEnv);

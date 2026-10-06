@@ -1,3 +1,4 @@
+import { configuredContext } from '../../src/bootstrap/agent/counting/configured-counter.js';
 import { parseArgs } from 'node:util';
 import { loadConfig } from '../../src/bootstrap/config.js';
 import { openChatApi } from '../../src/bootstrap/chat/api.js';
@@ -75,11 +76,7 @@ const api = await openChatApi({
   ...(modelConfig
     ? {
         modelTimeoutMs: modelConfig.modelTimeoutMs,
-        context: {
-          totalTokens: modelConfig.contextTokens,
-          outputTokens: modelConfig.maxOutputTokens,
-          protocolTokens: modelConfig.protocolTokens ?? 1024,
-        },
+        context: configuredContext(modelConfig),
       }
     : {}),
 });

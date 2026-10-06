@@ -53,7 +53,7 @@ for (const engine of ['manual', 'langchain'] as const) {
     const config = {
       ...loadModelConfig(),
       apiKeyEnv: 'TEST_DEBUG_KEY',
-      model: 'local-test',
+      model: 'deepseek-v4-flash',
       baseUrl: 'https://local.invalid/v1',
       contextTokens: 20000,
       maxOutputTokens: 512,

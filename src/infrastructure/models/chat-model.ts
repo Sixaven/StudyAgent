@@ -3,6 +3,7 @@ import type { ContextSnapshot, Model } from '../../agent/contracts.js';
 import { readChatStream } from './chat-stream.js';
 import type { ModelConfig } from './model-config.js';
 import { checkRequest, rejectResponse, reportUsage } from './request-context.js';
+import { configuredTokenCounter } from './tokenizer/counter.js';
 
 import { modelMessages, modelTools } from '../../agent/context/budget.js';
 export function chatMessages(context: ContextSnapshot): unknown[] {
@@ -13,6 +14,7 @@ export function createChatModel(
   config: ModelConfig,
   options: { environment?: NodeJS.ProcessEnv; fetch?: typeof fetch } = {},
 ): Model {
+  configuredTokenCounter(config);
   const key = (options.environment ?? process.env)[config.apiKeyEnv];
   if (!key?.trim()) {
     throw new Error('Missing model credential: set ' + config.apiKeyEnv);

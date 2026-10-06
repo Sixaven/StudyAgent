@@ -1,3 +1,4 @@
+import { configuredContext } from '../../../src/bootstrap/agent/counting/configured-counter.js';
 import { loadModelConfig } from '../../../src/infrastructure/models/model-config.js';
 import { createChatModel } from '../../../src/infrastructure/models/chat-model.js';
 import { randomUUID } from 'node:crypto';
@@ -26,11 +27,7 @@ const agent = createAgent({
     : createScenarioModel(scenario as DemoScenario),
   limits: { modelTimeoutMs: modelConfig.modelTimeoutMs },
   tools: createToolRegistry([createDemoTool()]),
-  context: {
-    totalTokens: budget,
-    outputTokens: modelConfig.maxOutputTokens,
-    protocolTokens: modelConfig.protocolTokens ?? 1024,
-  },
+  context: { ...configuredContext(modelConfig), totalTokens: budget },
   events(event) {
     if (event.type === 'context_built') {
       console.log(

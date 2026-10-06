@@ -1,3 +1,4 @@
+import { configuredContext } from '../../src/bootstrap/agent/counting/configured-counter.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -77,10 +78,7 @@ if (!values.real) {
       modelName: modelConfig.model,
       model: createChatModel(modelConfig),
       modelTimeoutMs: modelConfig.modelTimeoutMs,
-      context: {
-        totalTokens: modelConfig.contextTokens,
-        outputTokens: modelConfig.maxOutputTokens,
-      },
+      context: configuredContext(modelConfig),
     });
     try {
       assert.ok(api.address && typeof api.address === 'object');

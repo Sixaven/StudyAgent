@@ -41,7 +41,7 @@ for (const engineName of ['manual', 'langchain'] as const) {
         requests += 1;
         throw new Error('must not send');
       },
-      { contextTokens: 1600, maxOutputTokens: 512, protocolTokens: 1024 },
+      { contextTokens: 1540, maxOutputTokens: 512, protocolTokens: 1024 },
     );
     const records: ModelRequestDiagnostic[] = [];
     const result = await selected.engine.run(
@@ -303,7 +303,7 @@ test('one config file changes model, endpoint, credential variable, limits and t
       path,
       JSON.stringify({
         ...loadModelConfig(),
-        model: 'compatible-model',
+        model: 'deepseek-v4.1-flash',
         baseUrl: 'https://provider.example/v1',
         apiKeyEnv: 'CUSTOM_MODEL_KEY',
         thinking: null,
@@ -326,7 +326,7 @@ test('one config file changes model, endpoint, credential variable, limits and t
     });
     await model(context, new AbortController().signal);
     assert.equal(url, 'https://provider.example/v1/chat/completions');
-    assert.equal(body.model, 'compatible-model');
+    assert.equal(body.model, 'deepseek-v4.1-flash');
     assert.equal(body.max_tokens, 2000);
     assert.equal(Object.hasOwn(body, 'thinking'), false);
     assert.equal(authorization, 'Bearer test-secret');

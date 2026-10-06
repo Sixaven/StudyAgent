@@ -1,3 +1,4 @@
+import { configuredContext } from '../../../src/bootstrap/agent/counting/configured-counter.js';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { loadModelConfig } from '../../../src/infrastructure/models/model-config.js';
@@ -17,7 +18,7 @@ for (const name of ['manual', 'langchain'] as const) {
   const fixture = await chatFixture(engine, 180000, true, {
     modelTimeoutMs: config.modelTimeoutMs,
     modelName: config.model,
-    context: { totalTokens: config.contextTokens, outputTokens: config.maxOutputTokens },
+    context: configuredContext(config),
   });
   try {
     for (const text of [

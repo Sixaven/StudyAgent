@@ -11,6 +11,8 @@ export interface ModelConfig {
   contextTokens: number;
   protocolTokens?: number;
   modelTimeoutMs: number;
+  /** Optional only for explicit low-level fixture configs; required by the JSON loader. */
+  tokenizer?: { profile: string; directory: string };
 }
 
 /** Read once at startup. Secrets belong to the named environment variable, never JSON. */
@@ -29,10 +31,24 @@ export function loadModelConfig(path = 'config/agent-model.json'): ModelConfig {
     'contextTokens',
     'protocolTokens',
     'modelTimeoutMs',
+    'tokenizer',
   ];
   if (Object.keys(value).some((key) => !allowed.includes(key))) {
     throw new Error('Unknown model configuration field');
   }
+  const tokenizer = value.tokenizer;
+  if (
+    !tokenizer ||
+    typeof tokenizer !== 'object' ||
+    Array.isArray(tokenizer) ||
+    tokenizer.profile !== 'deepseek-v41-text' ||
+    typeof tokenizer.directory !== 'string' ||
+    !tokenizer.directory.trim() ||
+    Object.keys(tokenizer).some((key) => !['profile', 'directory'].includes(key))
+  ) {
+    throw new Error('Invalid tokenizer configuration');
+  }
+  Object.freeze(tokenizer);
   for (const key of ['baseUrl', 'model', 'apiKeyEnv'] as const) {
     if (typeof value[key] !== 'string' || !value[key].trim()) {
       throw new Error('Missing model configuration: ' + key);

@@ -6,24 +6,62 @@ import {
 } from '../../agent/context/diagnostics.js';
 import type { ContextBudgetReport } from '../../agent/contracts.js';
 import type { ModelConfig } from './model-config.js';
+import { configuredTokenCounter } from './tokenizer/counter.js';
 
 export function checkRequest(config: ModelConfig, body: Record<string, unknown>) {
   if (!Array.isArray(body.messages)) {
     throw new Error('Expected chat messages');
   }
-  const accounting = contextBudget(
-    modelCallScope.getStore()?.budget ?? {
-      totalTokens: config.contextTokens,
-      outputTokens: config.maxOutputTokens,
-      protocolTokens: config.protocolTokens ?? 1024,
-    },
-  );
+  if (body.tools !== undefined && !Array.isArray(body.tools)) {
+    throw new Error('Expected model tools array');
+  }
+  const allowed = [
+    'model',
+    'messages',
+    'tools',
+    'tool_choice',
+    'stream',
+    'stream_options',
+    'temperature',
+    'max_tokens',
+    'max_completion_tokens',
+    'thinking',
+  ];
+  if (Object.keys(body).some((key) => !allowed.includes(key))) {
+    throw new Error('Unsupported model request field for tokenizer profile');
+  }
+  const counter = configuredTokenCounter(config);
+  const scoped = modelCallScope.getStore()?.budget;
+  const options =
+    typeof scoped === 'number'
+      ? { totalTokens: scoped, outputTokens: 0, protocolTokens: 0 }
+      : scoped;
+  if (
+    counter &&
+    options?.counter &&
+    (counter.identity.profile !== options.counter.identity.profile ||
+      counter.identity.tokenizerRevision !== options.counter.identity.tokenizerRevision ||
+      counter.identity.templateRevision !== options.counter.identity.templateRevision)
+  ) {
+    throw new Error('Model tokenizer identity does not match call profile');
+  }
+  const accounting = contextBudget({
+    totalTokens: config.contextTokens,
+    outputTokens: config.maxOutputTokens,
+    protocolTokens: config.protocolTokens ?? 1024,
+    ...options,
+    // Only explicit injected estimators select the low-level compatibility path.
+    ...(counter && !options?.estimate ? { counter: options?.counter ?? counter } : {}),
+  });
   const tools = Array.isArray(body.tools) ? body.tools : [];
   const estimatedInput = accounting.requestCost(body.messages, tools);
   const basis = accounting.report({ system: '', messages: [], tools: [] }, estimatedInput);
   // Respect the output reservation actually sent, even if a caller supplied a
   // smaller reservation during content selection.
   const sentOutput = body.max_completion_tokens ?? body.max_tokens ?? config.maxOutputTokens;
+  if (!Number.isSafeInteger(sentOutput) || Number(sentOutput) <= 0) {
+    throw new Error('Invalid model output reservation');
+  }
   const extraOutput =
     typeof sentOutput === 'number' ? Math.max(0, sentOutput - (basis.reservedOutput ?? 0)) : 0;
   const budget: ContextBudgetReport = {
@@ -34,7 +72,7 @@ export function checkRequest(config: ModelConfig, body: Record<string, unknown>)
     components: {
       messages: accounting.estimate(body.messages),
       tools: accounting.estimate(tools),
-      messageOverhead: body.messages.length * 64,
+      messageOverhead: basis.estimateUnit === 'tokens' ? 0 : body.messages.length * 64,
     },
   };
   const overflow = estimatedInput > budget.inputLimit;

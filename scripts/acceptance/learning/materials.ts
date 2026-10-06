@@ -1,3 +1,4 @@
+import { configuredContext } from '../../../src/bootstrap/agent/counting/configured-counter.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -165,10 +166,7 @@ if (values.mode === 'offline') {
       business,
       ...(engine ? { engine } : { model }),
       modelTimeoutMs: modelConfig.modelTimeoutMs,
-      context: {
-        totalTokens: modelConfig.contextTokens,
-        outputTokens: modelConfig.maxOutputTokens,
-      },
+      context: configuredContext(modelConfig),
     });
     let final: TaskSnapshot | undefined;
     try {

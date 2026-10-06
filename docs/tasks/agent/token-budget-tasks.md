@@ -1,6 +1,6 @@
 # 模型输入 Token 预算开发任务
 
-2026-10-06。状态：M1 已完成，M2/M3 待实施。
+2026-10-06。状态：M1/M2 已完成，M3 待实施。
 
 依据：[模型输入 Token 预算技术方案](../../design/token-budget-design.md)。
 格式遵循 [Task 编写约定](../task-format.md)。
@@ -113,29 +113,29 @@
 - 模型配置、bootstrap、聊天与学习启动脚本；不在业务层加载 tokenizer。
 
 文件与工作清单：
-- [ ] 修改 `src/infrastructure/models/model-config.ts`、`config/agent-model.json`
+- [x] 修改 `src/infrastructure/models/model-config.ts`、`config/agent-model.json`
   声明并校验 tokenizer profile/资源目录；当前配置显式启用 token 计量，保持预算数值。
   路径解析规则一致，读取配置时不发网络请求。
-- [ ] 新建 `src/bootstrap/agent/counting/configured-counter.ts`
+- [x] 新建 `src/bootstrap/agent/counting/configured-counter.ts`
   完成 tokenizer 初始化，统一生成 ContextOptions 与计量实例；可复用同 profile 实例，初始化
   失败直接向外报告。测试可显式注入，生产不得自动退回字节计量。
-- [ ] 修改 `src/bootstrap/agent/engines/factory.ts`、`src/bootstrap/agent/learning-agent.ts`
+- [x] 修改 `src/bootstrap/agent/engines/factory.ts`、`src/bootstrap/agent/learning-agent.ts`
   复用统一计量组装，selected engine、外部 model/engine 注入路径都取得一致预算；需要异步
   初始化时调整返回和调用链，避免学习入口重新拼装 context 而丢失 counter。
-- [ ] 修改 `src/bootstrap/agent/create-agent.ts`、`src/bootstrap/chat/api.ts`
+- [x] 修改 `src/bootstrap/agent/create-agent.ts`、`src/bootstrap/chat/api.ts`
   贯通预算依赖，生成能力开放前完成初始化；只读模式不要求 tokenizer。低层测试入口保留
   显式可识别的兼容计量，不能让生产配置悄悄使用默认字节实现。
-- [ ] 修改 `scripts/operations/chat-server.ts`
+- [x] 修改 `scripts/operations/chat-server.ts`
   await 初始化并传递统一 context；script/real 模式使用配置计量器，read 模式不加载资源。
   初始化失败时不接受聊天写请求，按既有生命周期关闭已经打开的资源。
-- [ ] 修改 `scripts/demo/agent/agent-demo.ts`、`scripts/demo/agent/learning-demo.ts`、
+- [x] 修改 `scripts/demo/agent/agent-demo.ts`、`scripts/demo/agent/learning-demo.ts`、
   `scripts/demo/agent/agent-learning-demo.ts`、`scripts/support/langchain/comparison.ts`
   复用计量工厂及选定 context，保留演示预算覆盖能力和两种引擎比较，不重复构建遗漏计量器
   的预算对象。适配初始化引起的返回类型变化。
-- [ ] 修改 `scripts/acceptance/chat-api.ts`、`scripts/acceptance/streaming/real-smoke.ts`、
+- [x] 修改 `scripts/acceptance/chat-api.ts`、`scripts/acceptance/streaming/real-smoke.ts`、
   `scripts/acceptance/learning/materials.ts`
   真实及离线集成入口复用统一计量，保留显式在线开关、隔离数据和已有工作区修改。
-- [ ] 修改 `tests/agent/m3/model.test.ts`、`tests/agent/langchain/runtime.test.ts`
+- [x] 修改 `tests/agent/m3/model.test.ts`、`tests/agent/langchain/runtime.test.ts`
   配置及初始化类型变化与现有检查同步，覆盖只读不加载、生成初始化失败和双引擎配置一致。
 
 ### AG-TOK-04：对齐三类调用和最终 HTTP 请求计量
@@ -149,28 +149,31 @@
 - 路由、学习、追问调用链及两种模型适配；复用任务终止和保存成果语义。
 
 文件与工作清单：
-- [ ] 修改 `src/agent/chat/routing/context.ts`、`src/agent/chat/routing/router.ts`
+- [x] 修改 `src/agent/chat/routing/context.ts`、`src/agent/chat/routing/router.ts`
   候选主题、历史和追问证据使用 token 口径，最终按完整输入核算；分项大小不替代完整成本。
-- [ ] 修改 `src/agent/chat/runner.ts`、`src/agent/learning/learning-task.ts`
+- [x] 修改 `src/agent/chat/runner.ts`、`src/agent/learning/learning-task.ts`
   全程传递计量依赖，不在新任务或重试路径丢失 counter；重试继续复用保存成果，计量失败不
   重新评价或重复保存用户消息。
-- [ ] 修改 `src/agent/runtime/runtime.ts`、`src/agent/engines/langchain/middleware.ts`
+- [x] 修改 `src/agent/runtime/runtime.ts`、`src/agent/engines/langchain/middleware.ts`
   调用 scope 中传递相同 modelBudget；保持现有超限终止，其他计量错误使用明确执行错误。
-- [ ] 修改 `src/infrastructure/models/request-context.ts`
+- [x] 修改 `src/infrastructure/models/request-context.ts`
   从最终请求提取规范化可见输入及模板选项，以同 profile 的 countInput 核算；实际发送输出
   预留更大时扣减余额，无调用 scope 时仍使用初始化的默认 counter。未知可见字段明确处理，
   不能漏算工具或把网络参数当正文。
-- [ ] 修改 `src/infrastructure/models/chat-model.ts`、
+- [x] 修改 `src/infrastructure/models/chat-model.ts`、
   `src/infrastructure/models/langchain/model.ts`、`src/infrastructure/models/langchain/messages.ts`
   接入统一最终检查及必要规范化映射。保留 LangChain 流完整性、usage 和无隐式重试的保护，
   不启动框架额外 tokenizer 下载。
-- [ ] 修改 `tests/agent/context-budget/engines.test.ts`、
+- [x] 修改 `tests/agent/context-budget/engines.test.ts`、
   `tests/agent/context-budget/projection.test.ts`、`tests/agent/m3/model.test.ts`
   捕获两引擎最终发送内容，覆盖 route/learning/follow_up、工具定义/参数/结果计入，以及
   发送前超限 fetch 为零；同时覆盖 scope 缺失和更大实际输出预留。
-- [ ] 修改 `tests/integration/chat-api/lifecycle.test.ts`
+- [x] 修改 `tests/integration/chat-api/lifecycle.test.ts`
   用显式计量依赖调整预算故障场景，确认失败仍保留已保存消息/评价，公开任务不泄露计量实例
   或内部预算；不重写无关停止重试检查。
+
+
+实施备注：初始化为同步 API，无需 await 或扩大异步调用链。路由、学习、Runtime、LangChain middleware 及消息映射原实现已透传 ContextOptions/modelBudget，验证后复用，不为清单进行无效改写。learning-demo/agent-learning-demo 通过 createLearningAgent 获得统一计量。原 langchain/runtime、projection、lifecycle 检查保留；新增 entrypoints 测试捕获双引擎三阶段及工具调用最终请求，并将 agent-persistence 的原字节预期改为 token。
 
 ## Milestone 3：调试展示兼容新旧单位并完成运行验收
 
