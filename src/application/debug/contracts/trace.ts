@@ -133,6 +133,11 @@ export interface DebugBudget {
   reservedProtocol: number | null;
   estimateUnit: 'utf8_bytes_with_overhead' | 'estimator_units' | 'tokens' | null;
   estimatorKind: 'utf8_bytes_conservative' | 'injected' | 'model_tokenizer' | null;
+  tokenizer?: {
+    profile: string;
+    tokenizerRevision: string;
+    templateRevision: string;
+  } | null;
   componentsAreAdditive: boolean | null;
   componentsAreApproximate: boolean | null;
   components: Record<string, number> | null;

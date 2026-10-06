@@ -257,3 +257,19 @@ manual 和 langchain 共用这条路径，不使用框架额外的自动 tokeniz
 每条消息 8 tokens 和生成前缀 3 tokens。这是明确的近似开销，不是官方完整对话模板；保留
 1024 token 协议余量和近似报告，不宣称与实际计费用量相等。
 现有 runtime、证据选择和 diagnostic scope 已能承载 ContextOptions，M1 直接复用。
+
+
+### 最终实施与验证（2026-10-07）
+
+全部生成入口已复用 configuredContext 与模型适配器的相同计量资源；JSON 配置要求显式
+profile/directory，目录相对启动工作目录。资源加载保持同步，调用链无需人为改为 async。
+基础设施最多复用 4 个实例，无 scope 的最终请求仍使用配置 counter；同身份的显式 scope
+counter 故障向外报告，不以默认实例掩盖。新增调试 identity 可缺失/null，UI 兼容旧单位。
+
+实际性能测量后不新增构建请求缓存；复用原完整证据选择及执行器构建前后终止检查。
+单次同步分词/选择不能中途暂停，限制与测量数据见验收记录。文本 sidecar 使用固定 LF，
+.gitattributes 防止 checkout 转换，校验 Git blob 及本地资源与 manifest 的一致性。
+
+后端 393 项回归、UI 175 项 Hypium、API 20 主/测试包、双引擎离线闭环均通过。
+真实供应商计量对照和本轮设备视觉检查未执行；本地 approximate 模板继续保留 1024
+协议余量，供应商 usage 独立展示。开发状态与交付证据见任务清单和验收记录。

@@ -5,7 +5,7 @@ import { chatFixture } from '../../../scripts/support/langchain/chat-fixture.js'
 import { createScriptEngine } from '../../../fixtures/agent/langchain/script.js';
 import { createChatScript } from '../../../fixtures/agent/chat-script.js';
 import type { ContextSnapshot } from '../../../src/agent/contracts.js';
-import { modelPreview } from '../../../src/infrastructure/debug/model-preview.js';
+import { modelPreview, debugBudget } from '../../../src/infrastructure/debug/model-preview.js';
 import { MemoryTraceStore } from '../../../src/infrastructure/debug/memory-trace-store.js';
 import { createEventProjection } from '../../../src/infrastructure/debug/event-projection.js';
 import { loadDebugConfig } from '../../../src/bootstrap/debug/config.js';
@@ -18,6 +18,30 @@ import {
 } from '../../../src/infrastructure/models/langchain/model.js';
 import { loadModelConfig } from '../../../src/infrastructure/models/model-config.js';
 import { SqliteDatabase } from '../../../src/infrastructure/sqlite/connection/database.js';
+
+test('debug budget normalizes old identity and copies only safe tokenizer metadata', () => {
+  const old = { estimatedInput: 20, inputLimit: 100, removed: [], retained: [] };
+  assert.equal((debugBudget(old) as unknown as { tokenizer: unknown }).tokenizer, null);
+  const tokenizer = {
+    profile: 'fixture',
+    tokenizerRevision: '1',
+    templateRevision: 'approximate',
+    directory: 'private-local-path',
+  };
+  const budget = debugBudget({
+    ...old,
+    estimateUnit: 'tokens',
+    estimatorKind: 'model_tokenizer',
+    tokenizer,
+  });
+  assert.deepEqual((budget as unknown as { tokenizer: unknown }).tokenizer, {
+    profile: 'fixture',
+    tokenizerRevision: '1',
+    templateRevision: 'approximate',
+  });
+  tokenizer.profile = 'changed';
+  assert.doesNotMatch(JSON.stringify(budget), /private-local-path|changed/);
+});
 
 test('preview allowlist strips credentials and reasoning and cuts at UTF-8 boundaries', () => {
   const preview = modelPreview(
@@ -106,6 +130,9 @@ for (const engine of ['manual', 'langchain'] as const) {
     assert.deepEqual(JSON.parse(call.preview!.text).messages, wire.messages);
     assert.doesNotMatch(call.preview!.text, /privatecredential/);
     assert.equal(call.call.status, 'succeeded');
+    assert.equal(call.budget?.estimateUnit, 'tokens');
+    assert.equal(call.budget?.tokenizer?.profile, 'deepseek-v41-text');
+    assert.notEqual(call.budget?.estimatedInput, call.usage?.inputTokens);
     assert.equal(call.usage?.inputTokens, 12);
     assert.equal(call.usage?.outputTokens, null);
     assert.equal(call.usage?.totalTokens, null);

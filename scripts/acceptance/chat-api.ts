@@ -79,6 +79,26 @@ if (!values.real) {
       model: createChatModel(modelConfig),
       modelTimeoutMs: modelConfig.modelTimeoutMs,
       context: configuredContext(modelConfig),
+      diagnostic(record) {
+        if (record.outcome !== 'usage') {
+          return;
+        }
+        const actualInput = record.usage?.inputTokens ?? null;
+        console.log(
+          JSON.stringify({
+            type: 'token_usage_comparison',
+            model: modelConfig.model,
+            stage: record.stage,
+            round: record.round,
+            tokenizer: record.budget.tokenizer ?? null,
+            estimateUnit: record.budget.estimateUnit,
+            estimatedInput: record.budget.estimatedInput,
+            usage: record.usage ?? null,
+            actualMinusEstimate:
+              actualInput === null ? null : actualInput - record.budget.estimatedInput,
+          }),
+        );
+      },
     });
     try {
       assert.ok(api.address && typeof api.address === 'object');

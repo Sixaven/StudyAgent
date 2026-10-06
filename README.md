@@ -141,3 +141,24 @@ npm test
 
 `npm run chat:acceptance` 使用临时数据库和本地脚本/供应商 stub 覆盖全部端点、重置后再次学习及三个真实进程崩溃恢复点，不调用付费模型。
 详细行为见[接口契约](docs/debug/debug-api-contract.md)，测试过程见[TDD 记录](docs/acceptance/debug-backend-tdd.md)。HarmonyOS 调试界面及设备恢复验收由 UI 工程完成。
+
+## 模型输入 Token 预算
+
+在工程根目录执行 `npm run tokenizer:prepare` 校验随仓库交付的固定 DeepSeek 文本分词资源。
+服务启动只读本地资源，不隐式下载；部署时包含 `assets/tokenizers/deepseek/` 整个目录。
+`agent-model.json` 的 tokenizer.profile 为 `deepseek-v41-text`，directory 相对启动工作目录
+（也可填绝对路径）；支持模型与固定 revision 见 manifest 和技术方案。其他模型须先验证对应
+资源，不能仅修改模型名称后沿用不匹配的分词器。资源缺失、hash 损坏和模型不匹配直接启动失败。
+
+当前总窗口 16384 − 输出预留 4096 − 协议余量 1024 = 输入上限 11264 token。
+路由、学习、追问和最终 HTTP 请求共用计量；先裁剪可选历史/选择完整证据，必要上下文仍超限
+返回 context_overflow，发送前实际输出预留更大时进一步扣减输入余额。
+
+模板采用可见内容/工具字段分词，加 8 token/消息及 3 token/生成前缀的近似规则；1024
+协议余量保留。调试页区分本地估算和供应商 usage，旧字节记录仍显示字节，未知 usage 保持未知。
+`npm run tokenizer:performance` 可离线测量计量和证据筛选成本；
+`npm run chat:acceptance -- --real` 是显式付费模型入口，输出估算、实际 usage 和差值。
+先交付兼容新旧枚举的 HarmonyOS UI，再启动新版本后端。
+
+[技术方案](docs/design/token-budget-design.md)、[任务清单](docs/tasks/agent/token-budget-tasks.md)
+和[验收记录](docs/acceptance/token-budget-acceptance.md) 随仓库提交。

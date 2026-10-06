@@ -249,8 +249,9 @@ interface DebugBudget {
   estimatedBeforeEvidenceSelection: number | null;
   reservedOutput: number | null;
   reservedProtocol: number | null;
-  estimateUnit: 'utf8_bytes_with_overhead' | 'estimator_units' | null;
-  estimatorKind: 'utf8_bytes_conservative' | 'injected' | null;
+  estimateUnit: 'utf8_bytes_with_overhead' | 'estimator_units' | 'tokens' | null;
+  estimatorKind: 'utf8_bytes_conservative' | 'injected' | 'model_tokenizer' | null;
+  tokenizer?: { profile: string; tokenizerRevision: string; templateRevision: string } | null;
   componentsAreAdditive: boolean | null;
   componentsAreApproximate: boolean | null;
   components: Record<string, number> | null;
@@ -272,8 +273,11 @@ estimateUnit、estimatorKind、componentsAreAdditive、componentsAreApproximate�
 components 缺失也返回 null；components 为具名预算分项的非负数值字典。
 evidenceSelection 缺失返回 []，成员固定 `{ callId, selected: string[], skipped:
 { id, reason: 'item_too_large' | 'total_budget' | 'count_limit' }[] }`。
-estimateUnit 与 estimatorKind 沿用下述 DebugBudget 和现有 ContextBudgetReport 枚举，不自行新增
-“token”单位。unknown budget 为 null，不能填零假装已检查。
+estimateUnit=tokens、estimatorKind=model_tokenizer 表示本地模型分词估算；tokenizer 提供
+profile、tokenizerRevision 和 templateRevision，缺失时返回 null。旧客户端记录可以没有
+这个可选字段；旧字节和 injected 枚举继续有效，不能将它们显示为 token。分项为近似参考，
+不能相加替代完整输入成本。供应商私有模板使用协议余量覆盖，估算不等于实际 usage。
+预算未知时 budget=null，不能填零假装已检查。
 
 preview.text 是允许字段投影的 JSON 文本，截断后可能只是文本片段，UI 按纯文本展示和
 复制，不再 JSON.parse 后执行、渲染 HTML 或直接序列化 SDK 对象。originalBytes 指

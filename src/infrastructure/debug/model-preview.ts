@@ -107,6 +107,13 @@ export function debugBudget(budget: ContextBudgetReport): DebugBudget {
     reservedProtocol: budget.reservedProtocol ?? null,
     estimateUnit: budget.estimateUnit ?? null,
     estimatorKind: budget.estimatorKind ?? null,
+    tokenizer: budget.tokenizer
+      ? {
+          profile: budget.tokenizer.profile,
+          tokenizerRevision: budget.tokenizer.tokenizerRevision,
+          templateRevision: budget.tokenizer.templateRevision,
+        }
+      : null,
     componentsAreAdditive: budget.componentsAreAdditive ?? null,
     componentsAreApproximate: budget.componentsAreApproximate ?? null,
     components: budget.components ? { ...budget.components } : null,

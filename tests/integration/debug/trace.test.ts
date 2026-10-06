@@ -9,6 +9,34 @@ import { callChatModel } from '../../../src/agent/chat/routing/router.js';
 import { MemoryTraceStore } from '../../../src/infrastructure/debug/memory-trace-store.js';
 import { openChatApi } from '../../../src/bootstrap/chat/api.js';
 import { createEventProjection } from '../../../src/infrastructure/debug/event-projection.js';
+import { configuredContext } from '../../../src/bootstrap/agent/counting/configured-counter.js';
+import { loadModelConfig } from '../../../src/infrastructure/models/model-config.js';
+
+test('HTTP debug call exposes token identity while script usage remains unknown', async () => {
+  const f = await chatFixture(createScriptEngine('manual', createChatScript()), 10_000, true, {
+    context: configuredContext(loadModelConfig()),
+  });
+  try {
+    const accepted = await f.post('学习 Agent');
+    const taskId = accepted.data.task.taskId;
+    await f.finished(taskId);
+    const trace = (await fetch(f.base + '/debug/tasks/' + taskId).then((response) =>
+      response.json(),
+    )) as any;
+    assert.ok(trace.data.modelCalls.length > 0);
+    for (const call of trace.data.modelCalls) {
+      const read = (await fetch(
+        f.base + '/debug/tasks/' + taskId + '/model-calls/' + call.callId,
+      ).then((response) => response.json())) as any;
+      assert.equal(read.data.budget.estimateUnit, 'tokens');
+      assert.equal(read.data.budget.tokenizer.profile, 'deepseek-v41-text');
+      assert.equal(read.data.usage, null);
+      assert.doesNotMatch(JSON.stringify(read.data.budget), /directory|encodeText|tokenIds/);
+    }
+  } finally {
+    await f.close();
+  }
+});
 
 test('cancelled tools keep a distinct public result status', async () => {
   const store = new MemoryTraceStore(loadDebugConfig());

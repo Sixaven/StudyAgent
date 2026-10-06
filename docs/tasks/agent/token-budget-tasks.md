@@ -1,6 +1,6 @@
 # 模型输入 Token 预算开发任务
 
-2026-10-06。状态：M1/M2 已完成，M3 待实施。
+2026-10-06。状态：M1/M2/M3 已完成；可选构建缓存经测量不实施，在线模型验收未执行。
 
 依据：[模型输入 Token 预算技术方案](../../design/token-budget-design.md)。
 格式遵循 [Task 编写约定](../task-format.md)。
@@ -191,14 +191,14 @@
 - 调试 DTO、观测映射及接口说明；不新增数据库表或普通聊天协议字段。
 
 文件与工作清单：
-- [ ] 修改 `src/application/debug/contracts/trace.ts`
+- [x] 修改 `src/application/debug/contracts/trace.ts`
   扩展 tokens/model_tokenizer 和可选 profile/revision 字段；旧枚举及 null 继续有效。
-- [ ] 修改 `src/infrastructure/debug/model-preview.ts`
+- [x] 修改 `src/infrastructure/debug/model-preview.ts`
   映射预算身份，保留缺失值和近似说明；不将旧字节记录重算或显示为 token，不记录本机资源
   路径、原文缓存和 token IDs。
-- [ ] 修改 `tests/integration/debug/context.test.ts`、`tests/integration/debug/trace.test.ts`
+- [x] 修改 `tests/integration/debug/context.test.ts`、`tests/integration/debug/trace.test.ts`
   覆盖新旧预算、计量身份、缺少 usage、供应商实际 usage 和拒绝来源；观测失败不影响任务结果。
-- [ ] 修改 `docs/debug/debug-api-contract.md`
+- [x] 修改 `docs/debug/debug-api-contract.md`
   同步新枚举、可选身份和兼容规则；强调估算与实际用量分开展示、未知不能填零。
 
 ### UI-TOK-01：更新调试页单位、解析与复制内容
@@ -212,20 +212,20 @@
 - **UI 工程**的调试数据、校验和展示；页面不运行 tokenizer，不新增普通聊天业务状态。
 
 文件与工作清单：
-- [ ] 修改 **UI 工程** `entry/src/main/ets/debug/contracts/DebugExecution.ets`
+- [x] 修改 **UI 工程** `entry/src/main/ets/debug/contracts/DebugExecution.ets`
   对齐新枚举及可选计量身份，保留旧预算单位与 null，不强制旧记录包含新字段。
-- [ ] 修改 **UI 工程** `entry/src/main/ets/debug/transport/DebugTraceValidation.ets`
+- [x] 修改 **UI 工程** `entry/src/main/ets/debug/transport/DebugTraceValidation.ets`
   校验新旧预算、身份字段及缺失情况；非法字段明确拒绝，不能把未知枚举强转为 tokens。
-- [ ] 修改 **UI 工程** `entry/src/main/ets/debug/content/DebugCopy.ets`
+- [x] 修改 **UI 工程** `entry/src/main/ets/debug/content/DebugCopy.ets`
   显示和复制估算单位、profile/版本、余量及实际 usage；新记录使用 token 文案，旧记录继续
   显示字节，未知实际用量不从估算补值。现有 ModelCallView 复用该内容输出。
-- [ ] 修改 **UI 工程** `entry/src/main/ets/debug/demo/DebugFixtures.ets`
+- [x] 修改 **UI 工程** `entry/src/main/ets/debug/demo/DebugFixtures.ets`
   补充新 token、旧字节和缺少 usage 样例，不用零值假装已取得供应商用量。
-- [ ] 新建 **UI 工程** `entry/src/test/debug/transport/TokenBudget.test.ets`
+- [x] 新建 **UI 工程** `entry/src/test/debug/transport/TokenBudget.test.ets`
   覆盖新旧响应解析、缺失 identity、非法单位、未知 usage 和复制文本中的单位/身份保留。
-- [ ] 修改 **UI 工程** `entry/src/test/List.test.ets`
+- [x] 修改 **UI 工程** `entry/src/test/List.test.ets`
   注册新增检查，保留现有聊天和调试入口。
-- [ ] 修改 **UI 工程** `docs/ui-development.md`
+- [x] 修改 **UI 工程** `docs/ui-development.md`
   记录 API 20 编译和相关检查实际结果，说明先更新兼容 UI、再启用新后端的发布顺序。
 
 ### AG-TOK-06：控制重复计量成本并核对完整证据选择
@@ -239,20 +239,20 @@
 - 计量性能、构建范围缓存及选择边界；以实际测量决定是否启用缓存。
 
 文件与工作清单：
-- [ ] 新建 `scripts/acceptance/tokenizer/performance.ts`
+- [x] 新建 `scripts/acceptance/tokenizer/performance.ts`
   使用固定长文本和多条证据记录冷热耗时、计量次数和内存；初始化与重复计量分开统计，
   不调用真实模型，不把性能数据写进业务记录。
-- [ ] 修改 `src/infrastructure/models/tokenizer/counter.ts`
+- [x] 修改 `src/infrastructure/models/tokenizer/counter.ts`
   按测量结果复用资源；确有重复成本时接入构建范围缓存，不无条件增加全局原文缓存。
 - [ ] 新建 `src/agent/context/counting/cache.ts`（仅在测量证明需要时实施）
   实现单次构建有界计数缓存，文本/完整输入模式分开，键含 profile 和内容指纹；默认最多
   256 项且累计参与缓存输入 2 MiB，超限停止缓存而非停止正确计数，构建结束释放。若不需要，
   保持此项未勾选并在验收记录写明“经测量无需新增”，不能为勾选清单创建空文件。
-- [ ] 修改 `src/agent/context/budget.ts`、`src/agent/runtime/context.ts`、
+- [x] 修改 `src/agent/context/budget.ts`、`src/agent/runtime/context.ts`、
   `src/agent/context/evidence-selection.ts`
   仅在需要时接入缓存生命周期；进入计量及候选迭代边界核对取消/截止时间。同步分词不可
   中途取消的限制如实记录，不改变证据配对、必要引用或 Runtime 原始数据。
-- [ ] 新建 `tests/agent/tokenizer/performance.test.ts`
+- [x] 新建 `tests/agent/tokenizer/performance.test.ts`
   覆盖重复计量结果、缓存满后结果和实例复用；使用有意义的次数/容量断言，避免机器相关
   毫秒阈值导致脆弱测试。若不实施缓存，则只覆盖实际采用机制。
 
@@ -268,23 +268,23 @@
 - 整体回归、集成入口和实施记录；只修复本需求造成的问题。
 
 文件与工作清单：
-- [ ] 新建 `tests/agent/tokenizer/entrypoints.test.ts`
+- [x] 新建 `tests/agent/tokenizer/entrypoints.test.ts`
   覆盖配置加载、统一初始化和实际生成入口的计量身份；生产路径没有遗漏字节回退。
   使用临时配置/隔离数据，不改变正常 var 数据。
-- [ ] 修改 `tests/agent/m2.test.ts`、`tests/agent/langchain/runtime.test.ts`、
+- [x] 修改 `tests/agent/m2.test.ts`、`tests/agent/langchain/runtime.test.ts`、
   `tests/agent/context-budget/accounting.test.ts`
   根据实际 API 变化调整原检查，明确模拟计量单位；保留轮次、工具限制和上下文裁剪原行为。
-- [ ] 修改 `scripts/acceptance/chat-api.ts`
+- [x] 修改 `scripts/acceptance/chat-api.ts`
   整理显式真实模型 token/usage 对照输出；无凭据说明未执行，正常离线检查仍不依赖付费模型。
   不从脚本或固定估算声称模型教学质量已通过。
-- [ ] 新建 `docs/acceptance/token-budget-acceptance.md`
+- [x] 新建 `docs/acceptance/token-budget-acceptance.md`
   记录资源与模型匹配、参考样例、全量类型/格式/自动化检查、双引擎及三阶段计量、最终
   请求捕获、性能和 UI API 20 结果。在线检查若执行，单列实际模型、profile、估算、usage
   与差值；列出尚未执行事项，不提前勾选。
-- [ ] 修改 `README.md`
+- [x] 修改 `README.md`
   写明资源准备、离线启动、tokenizer 配置、预算公式及错误排查；说明本地估算不是计费用量。
   新增文档链接前确认目标随仓库提交。
-- [ ] 修改 `docs/design/token-budget-design.md`、本任务清单
+- [x] 修改 `docs/design/token-budget-design.md`、本任务清单
   同步最终决策和实际工作状态，保留旧阶段历史记录，不把新计量结论回写成旧验收事实。
 
 ## 执行顺序与交付说明
@@ -297,3 +297,16 @@
   字节记录代替新 token 调试联调。
 - 共 8 项 Task：后端 7 项、UI 1 项。完整测试、必要格式及类型检查在实施时执行；本文拆分
   完成不代表任何功能或检查已通过。
+
+## M3 实施备注
+
+- UI 独立工程提交 a308f09，175 项 Hypium 通过，API 20 主包与测试包构建成功。
+- AG-TOK-06 经测量无需新增请求计数缓存，cache.ts 保持未勾选。资源实例复用已在 M2
+  实施；分词库内部使用有界短片段 LRU。性能测试放在 tokenizer/performance/reuse.test.ts，
+  保持 tokenizer 测试根目录 4 个直接文件。
+- budget/runtime/evidence-selection 不需要缓存接入修改。执行器原有计量前后取消/截止时间
+  检查继续有效；同步分词和单次候选筛选不可中途让出线程，约 0.5 秒的 30 条证据测量边界
+  如实记录，不宣称可即时中断单次同步计量。
+- 原 m2、langchain/runtime 和 accounting 用例无需 API 调整，完整回归保留通过；新增
+  entrypoints、debug HTTP 和性能/取消检查覆盖 token 路径。真实模型对照输出已提供，未执行
+  付费模型验收。勾选表示实现和适用离线验证完成，不表示在线或设备视觉验收完成。
