@@ -1,7 +1,15 @@
 node_modules/
 dist/
 var/
-/docs/
+/docs/*
+!/docs/README.md
+!/docs/conventions.md
+!/docs/issues/
+!/docs/design/
+!/docs/tasks/
+!/docs/acceptance/
+/docs/*/*
+!/docs/*/*.md
 .env
 .env.*
 !.env.example
