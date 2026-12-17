@@ -25,7 +25,7 @@
 
 自动化检查覆盖拒绝详情、非法 JSON/envelope/字段/身份、任务失败但 HTTP 成功、终态接受响应、未知 POST 不自动重试、游标编码、UTF-8 分字节与非法编码、跨块与同块多帧、缓冲上界、未知事件、直接终态快照、重复事件、缺口与旧连接回调、重连后旧终态、保存后失败及断流状态。
 
-设备为已有 Mate 70 Pro / HarmonyOS 6.0.0.48（API 20）。检查对端是 UI 工程的 `docs/testing/chat-protocol-server.mjs`，明确标注为协议替身，没有模型、Agent、业务规则或 SQLite。它仅监听主机 127.0.0.1:8787；通过 hdc 显式反向端口转发后，临时 real 配置使用 `http://127.0.0.1:8787/api/v1`，不将设备 localhost 默认解释为开发电脑。
+设备为已有 Mate 70 Pro / HarmonyOS 6.0.0.48（API 20）。检查对端是 UI 工程的 `scripts/testing/chat-protocol-server.mjs`，明确标注为协议替身，没有模型、Agent、业务规则或 SQLite。它仅监听主机 127.0.0.1:8787；通过 hdc 显式反向端口转发后，临时 real 配置使用 `http://127.0.0.1:8787/api/v1`，不将设备 localhost 默认解释为开发电脑。
 
 运行 normal 场景后，服务端记录 GET /chat、POST /chat/messages 和 GET /tasks/{id}/events；页面显示完整“中文与 emoji 😀 已完整保存。”并恢复发送入口。eof 场景在保存事件后直接结束连接，页面保留内容并进入 checking。截图在 UI 工程 Git 忽略目录 `.test/m3-rcp-completed.png`、`.test/m3-rcp-eof.png`；Hypium 结果在 `entry/.test/default/intermediates/test/coverage_data/test_result.txt`。
 

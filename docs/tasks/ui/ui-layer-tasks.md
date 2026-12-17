@@ -273,7 +273,7 @@ UI 只向 Agent 层对接以下能力，服务端代码不在本清单修改范�
   根据显式运行模式显示“模拟预览”或“在线服务”，不将真实通信模式等同于 Agent 已验收。
 - [x] 新建 `entry/src/test/chat/transport/ProtocolTransport.ets`
   提供可控 HTTP/SSE 协议替身及字节编码样例，支持重复、迟到、断流和缺口检查。
-- [x] 新建 `docs/testing/chat-protocol-server.mjs`
+- [x] 新建 `scripts/testing/chat-protocol-server.mjs`
   提供仅监听本机的 normal/eof/failed 固定协议场景，用于设备 RCP 通信复核；不实现 Agent 或业务服务。
 
 ### UI-NET-02：接收 SSE 并安全合并任务事件
@@ -422,7 +422,7 @@ UI 只向 Agent 层对接以下能力，服务端代码不在本清单修改范�
 补充实施文件与结果：
 - [x] 新建 `entry/src/main/ets/chat/recovery/DevicePendingRequestStore.ets`，隔离设备 Preferences 与可替换日志接口。
 - [x] 新建 `entry/src/test/chat/recovery/RecoverySupport.ets`，提供确定性请求 ID，避免 Hypium UUID 替身影响竞争检查。
-- [x] 新建 `docs/testing/real-chat-server.mjs`，加载真实后端构建并仅通过本地测试开关注入连接/模型故障，不伪造协议结果。
+- [x] 新建 `scripts/testing/real-chat-server.mjs`，加载真实后端构建并仅通过本地测试开关注入连接/模型故障，不伪造协议结果。
 - [x] 新建 `docs/ui-milestone-4-acceptance.md`，在 UI 仓库保存可提交的验收记录；规划库 docs 按当前 Git 忽略规则仅本地同步。
 
 完成记录：API 20 应用/设备测试 HAP 构建通过，本地 71 项测试、真实服务设备 3 项测试通过，Code Linter 0 错误/原有 6 条建议。真实服务使用正式 Agent/业务/SQLite 和脚本模型，不宣称真实模型质量。详见 [M4 验收](../../acceptance/ui-milestone-4-acceptance.md)。
